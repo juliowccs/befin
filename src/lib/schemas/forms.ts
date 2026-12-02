@@ -44,7 +44,9 @@ export const transactionFormSchema = z
     paymentMethod: paymentMethodSchema,
     fromEnvelopeId: z.string(),
     toEnvelopeId: z.string(),
+    transferMode: z.enum(["ENVELOPES", "BANKS"]),
     bankId: z.string(),
+    toBankId: z.string(),
     isThirdParty: z.boolean(),
     thirdPartyId: z.string(),
   })
@@ -56,12 +58,36 @@ export const transactionFormSchema = z
         message: "Selecione ou cadastre quem fez a compra.",
       });
     }
-    if (data.type === "TRANSFER" && data.fromEnvelopeId === data.toEnvelopeId) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["toEnvelopeId"],
-        message: "A origem e o destino precisam ser diferentes.",
-      });
+    if (data.type === "TRANSFER") {
+      if (data.transferMode === "BANKS") {
+        if (!data.bankId) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["bankId"],
+            message: "Selecione o banco de origem.",
+          });
+        }
+        if (!data.toBankId) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["toBankId"],
+            message: "Selecione o banco de destino.",
+          });
+        }
+        if (data.bankId && data.toBankId && data.bankId === data.toBankId) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["toBankId"],
+            message: "Os bancos de origem e destino precisam ser diferentes.",
+          });
+        }
+      } else if (data.fromEnvelopeId === data.toEnvelopeId) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["toEnvelopeId"],
+          message: "A origem e o destino precisam ser diferentes.",
+        });
+      }
     }
   });
 

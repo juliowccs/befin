@@ -10,6 +10,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "test:browser": "bombadil browser test --time-limit=1m http://localhost:3000",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio"
@@ -32,11 +33,13 @@
     "react-hook-form": "^7.92.0",
     "recharts": "^3.10.1",
     "serwist": "^9.5.13",
+    "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.0",
     "uuid": "^14.0.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@antithesishq/bombadil": "^0.7.10",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",

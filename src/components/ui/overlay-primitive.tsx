@@ -94,7 +94,7 @@ export function OverlayShell({
                 }
               }}
               className={cn(
-                "relative z-10 w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-3xl border border-border-subtle bg-surface p-5 pb-8 sm:p-6 shadow-editorial-lg",
+                "relative z-10 w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-3xl border border-border-subtle bg-surface p-5 pb-[max(2rem,env(safe-area-inset-bottom))] sm:p-6 shadow-editorial-lg",
                 contentClassName
               )}
             >
@@ -117,7 +117,7 @@ export function OverlayShell({
               animate={{ opacity: 1, scale: 1, y: 0, transition: editorialSpring }}
               exit={{ opacity: 0, scale: 0.96, y: 4, transition: fastTransition }}
               className={cn(
-                "relative z-10 w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-border-subtle bg-surface p-5 sm:p-6 shadow-editorial-lg",
+                "relative z-10 w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-3xl border border-border-subtle bg-surface p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-6 shadow-editorial-lg",
                 contentClassName
               )}
             >

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { toast } from "sonner";
 import {
   ArrowsLeftRight,
   ArrowDownLeft,
@@ -29,10 +30,19 @@ import { Label } from "@/components/ui/label";
 import { Select, type SelectOptionItem } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useBefinData } from "@/hooks/use-befin-data";
-import { addThirdParty, addTransaction, todayIsoDate } from "@/lib/db";
+import {
+  addThirdParty,
+  addTransaction,
+  todayIsoDate,
+  updateTransaction,
+} from "@/lib/db";
 import { BankIcon } from "@/lib/bank-icons";
 import { getEnvelopeColorStyle, getEnvelopeIcon } from "@/lib/envelope-styles";
-import type { TransactionType } from "@/lib/ledger";
+import type {
+  NewTransactionInput,
+  TransactionRecord,
+  TransactionType,
+} from "@/lib/ledger";
 import { formatCents, maskCurrencyInput, parseCentsInput } from "@/lib/money";
 import {
   quickThirdPartySchema,
@@ -52,6 +62,7 @@ interface NewTransactionDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   preset?: NewTransactionPreset;
+  transaction?: TransactionRecord | null;
   sessionKey: number;
 }
 
@@ -59,6 +70,7 @@ export function NewTransactionDialog({
   open,
   onOpenChange,
   preset,
+  transaction,
   sessionKey,
 }: NewTransactionDialogProps) {
   return (
@@ -66,6 +78,7 @@ export function NewTransactionDialog({
       <NewTransactionForm
         key={sessionKey}
         preset={preset}
+        transaction={transaction}
         onClose={() => onOpenChange(false)}
       />
     </Drawer>
@@ -74,12 +87,21 @@ export function NewTransactionDialog({
 
 function NewTransactionForm({
   preset,
+  transaction,
   onClose,
 }: {
   preset?: NewTransactionPreset;
+  transaction?: TransactionRecord | null;
   onClose: () => void;
 }) {
   const { envelopes, thirdParties, banks, snapshot } = useBefinData();
+  const isEditing = Boolean(transaction);
+  const isBankTransferEdit = Boolean(
+    transaction &&
+      transaction.type === "TRANSFER" &&
+      transaction.to_bank_id &&
+      transaction.from_envelope_id === transaction.to_envelope_id
+  );
 
   const initialType: TransactionType = preset?.type ?? "EXPENSE";
   const defaultExpenseEnvelope =
@@ -104,16 +126,28 @@ function NewTransactionForm({
   } = useForm<TransactionFormValues>({
     resolver: zodResolver(transactionFormSchema),
     defaultValues: {
-      type: initialType,
-      amount: "",
-      description: "",
-      date: todayIsoDate(),
-      paymentMethod: "PIX_DEBIT",
-      fromEnvelopeId: defaultExpenseEnvelope,
-      toEnvelopeId: preset?.toEnvelopeId ?? "__FREE__",
-      bankId: "",
-      isThirdParty: Boolean(preset?.thirdPartyId),
-      thirdPartyId: preset?.thirdPartyId ?? "",
+      type: transaction?.type ?? initialType,
+      amount: transaction
+        ? maskCurrencyInput(String(transaction.amount_cents))
+        : "",
+      description: transaction?.description ?? "",
+      date: transaction?.date ?? todayIsoDate(),
+      paymentMethod: transaction?.payment_method ?? "PIX_DEBIT",
+      fromEnvelopeId: transaction
+        ? (transaction.from_envelope_id ?? "__FREE__")
+        : defaultExpenseEnvelope,
+      toEnvelopeId: transaction
+        ? (transaction.to_envelope_id ?? "__FREE__")
+        : (preset?.toEnvelopeId ?? "__FREE__"),
+      transferMode: isBankTransferEdit ? "BANKS" : "ENVELOPES",
+      bankId: transaction?.bank_id ?? "",
+      toBankId: transaction?.to_bank_id ?? "",
+      isThirdParty: transaction
+        ? Boolean(transaction.third_party_id)
+        : Boolean(preset?.thirdPartyId),
+      thirdPartyId: transaction
+        ? (transaction.third_party_id ?? "")
+        : (preset?.thirdPartyId ?? ""),
     },
   });
 
@@ -122,7 +156,9 @@ function NewTransactionForm({
   const paymentMethod = useWatch({ control, name: "paymentMethod" });
   const fromEnvelopeId = useWatch({ control, name: "fromEnvelopeId" });
   const toEnvelopeId = useWatch({ control, name: "toEnvelopeId" });
+  const transferMode = useWatch({ control, name: "transferMode" });
   const bankId = useWatch({ control, name: "bankId" });
+  const toBankId = useWatch({ control, name: "toBankId" });
   const dateValue = useWatch({ control, name: "date" });
   const isThirdParty = useWatch({ control, name: "isThirdParty" });
   const selectedThirdPartyId = useWatch({ control, name: "thirdPartyId" });
@@ -145,9 +181,14 @@ function NewTransactionForm({
     setValue("thirdPartyId", created.id, { shouldValidate: true });
     setNewPersonName("");
     setIsAddingPerson(false);
+    toast.success(`Pessoa "${created.name}" adicionada`);
   };
 
+  const submitLockRef = React.useRef(false);
+
   const onSubmit = async (values: TransactionFormValues) => {
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     setServerError(null);
     const amountCents = parseCentsInput(values.amount);
     const activeThirdParty =
@@ -160,7 +201,9 @@ function NewTransactionForm({
       (values.type === "INCOME"
         ? "Recebimento registrado"
         : values.type === "TRANSFER"
-          ? "Transferência entre caixinhas"
+          ? values.transferMode === "BANKS"
+            ? "Transferência entre bancos"
+            : "Transferência entre caixinhas"
           : activeThirdParty
             ? `Compra para ${activeThirdParty.name}`
             : "Despesa registrada");
@@ -168,8 +211,9 @@ function NewTransactionForm({
     const normalizeEnvId = (val: string) => (val === "__FREE__" ? null : val);
 
     try {
+      let payload: NewTransactionInput;
       if (values.type === "INCOME") {
-        await addTransaction({
+        payload = {
           type: "INCOME",
           amount_cents: amountCents,
           description: cleanDescription,
@@ -180,20 +224,39 @@ function NewTransactionForm({
           to_envelope_id: normalizeEnvId(values.toEnvelopeId),
           third_party_id: null,
           bank_id: values.bankId || null,
-        });
+          to_bank_id: null,
+        };
       } else if (values.type === "TRANSFER") {
-        await addTransaction({
-          type: "TRANSFER",
-          amount_cents: amountCents,
-          description: cleanDescription,
-          date: values.date,
-          payment_method: "PIX_DEBIT",
-          status: "PAID",
-          from_envelope_id: normalizeEnvId(values.fromEnvelopeId),
-          to_envelope_id: normalizeEnvId(values.toEnvelopeId),
-          third_party_id: null,
-          bank_id: null,
-        });
+        if (values.transferMode === "BANKS") {
+          const refEnvelopeId = normalizeEnvId(values.fromEnvelopeId);
+          payload = {
+            type: "TRANSFER",
+            amount_cents: amountCents,
+            description: cleanDescription,
+            date: values.date,
+            payment_method: "PIX_DEBIT",
+            status: "PAID",
+            from_envelope_id: refEnvelopeId,
+            to_envelope_id: refEnvelopeId,
+            third_party_id: null,
+            bank_id: values.bankId || null,
+            to_bank_id: values.toBankId || null,
+          };
+        } else {
+          payload = {
+            type: "TRANSFER",
+            amount_cents: amountCents,
+            description: cleanDescription,
+            date: values.date,
+            payment_method: "PIX_DEBIT",
+            status: "PAID",
+            from_envelope_id: normalizeEnvId(values.fromEnvelopeId),
+            to_envelope_id: normalizeEnvId(values.toEnvelopeId),
+            third_party_id: null,
+            bank_id: null,
+            to_bank_id: null,
+          };
+        }
       } else {
         const thirdPartyFlag = Boolean(activeThirdParty);
         const status =
@@ -201,7 +264,7 @@ function NewTransactionForm({
             ? "PENDING"
             : "PAID";
 
-        await addTransaction({
+        payload = {
           type: "EXPENSE",
           amount_cents: amountCents,
           description: cleanDescription,
@@ -217,11 +280,30 @@ function NewTransactionForm({
             values.paymentMethod === "PIX_DEBIT" && values.bankId
               ? values.bankId
               : null,
-        });
+          to_bank_id: null,
+        };
       }
-      onClose();
+
+      if (transaction) {
+        await updateTransaction(transaction.id, payload);
+        onClose();
+        toast.success("Movimentação atualizada");
+      } else {
+        await addTransaction(payload);
+        onClose();
+        toast.success(
+          values.type === "INCOME"
+            ? "Recebimento registrado"
+            : values.type === "TRANSFER"
+              ? "Transferência registrada"
+              : "Despesa registrada"
+        );
+      }
     } catch {
       setServerError("Não foi possível salvar a movimentação.");
+      toast.error("Não foi possível salvar a movimentação.");
+    } finally {
+      submitLockRef.current = false;
     }
   };
 
@@ -229,7 +311,9 @@ function NewTransactionForm({
     <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-4">
       <DrawerHeader className="pb-2">
         <div>
-          <DrawerTitle>Nova Movimentação</DrawerTitle>
+          <DrawerTitle>
+            {isEditing ? "Editar Movimentação" : "Nova Movimentação"}
+          </DrawerTitle>
           <DrawerDescription>
             Registre um gasto, recebimento ou transferência.
           </DrawerDescription>
@@ -247,8 +331,11 @@ function NewTransactionForm({
           if (typed === "INCOME") {
             setValue("toEnvelopeId", "__FREE__");
           } else if (typed === "TRANSFER") {
+            setValue("transferMode", "ENVELOPES");
             setValue("fromEnvelopeId", "__FREE__");
             setValue("toEnvelopeId", envelopes[0]?.id ?? "__FREE__");
+            setValue("bankId", "");
+            setValue("toBankId", "");
           }
         }}
       >
@@ -615,95 +702,238 @@ function NewTransactionForm({
 
       {/* TRANSFER controls */}
       {txType === "TRANSFER" && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-canvas p-3.5 border border-border-subtle">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="transfer-from">Sair de</Label>
-            <Select
-              id="transfer-from"
-              value={fromEnvelopeId}
-              onChange={(e) =>
-                setValue("fromEnvelopeId", e.target.value, {
-                  shouldValidate: true,
-                })
-              }
-              options={[
-                {
-                  value: "__FREE__",
-                  label: `Saldo Livre (${formatCents(snapshot.freeBalanceCents)})`,
-                  icon: (
-                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-surface-lavender text-primary">
-                      <Wallet size={14} weight="duotone" />
-                    </span>
-                  ),
-                },
-                ...envelopes.map((env): SelectOptionItem => {
-                  const style = getEnvelopeColorStyle(env.color);
-                  const IconComp = getEnvelopeIcon(env.icon);
-                  return {
-                    value: env.id,
-                    label: `${env.name} (${formatCents(snapshot.envelopeBalances[env.id] ?? 0)})`,
-                    icon: (
-                      <span
-                        className={cn(
-                          "inline-flex h-6 w-6 items-center justify-center rounded-lg",
-                          style.bgClass,
-                          style.textClass
-                        )}
-                      >
-                        <IconComp size={14} weight="duotone" />
-                      </span>
-                    ),
-                  };
-                }),
-              ]}
-            />
+        <div className="flex flex-col gap-3 rounded-2xl bg-canvas p-3.5 border border-border-subtle">
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface-lavender/60 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setValue("transferMode", "ENVELOPES");
+                clearErrors(["bankId", "toBankId", "toEnvelopeId"]);
+              }}
+              className={cn(
+                "rounded-lg py-1.5 text-xs font-semibold transition-all cursor-pointer",
+                transferMode === "ENVELOPES"
+                  ? "bg-surface text-primary shadow-xs"
+                  : "text-text-secondary hover:text-primary"
+              )}
+            >
+              Entre caixinhas
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setValue("transferMode", "BANKS");
+                clearErrors(["bankId", "toBankId", "toEnvelopeId"]);
+              }}
+              className={cn(
+                "rounded-lg py-1.5 text-xs font-semibold transition-all cursor-pointer",
+                transferMode === "BANKS"
+                  ? "bg-surface text-primary shadow-xs"
+                  : "text-text-secondary hover:text-primary"
+              )}
+            >
+              Entre bancos
+            </button>
           </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="transfer-to">Ir para</Label>
-            <Select
-              id="transfer-to"
-              value={toEnvelopeId}
-              onChange={(e) =>
-                setValue("toEnvelopeId", e.target.value, {
-                  shouldValidate: true,
-                })
-              }
-              options={[
-                {
-                  value: "__FREE__",
-                  label: `Saldo Livre (${formatCents(snapshot.freeBalanceCents)})`,
-                  icon: (
-                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-surface-lavender text-primary">
-                      <Wallet size={14} weight="duotone" />
-                    </span>
-                  ),
-                },
-                ...envelopes.map((env): SelectOptionItem => {
-                  const style = getEnvelopeColorStyle(env.color);
-                  const IconComp = getEnvelopeIcon(env.icon);
-                  return {
-                    value: env.id,
-                    label: `${env.name} (${formatCents(snapshot.envelopeBalances[env.id] ?? 0)})`,
-                    icon: (
-                      <span
-                        className={cn(
-                          "inline-flex h-6 w-6 items-center justify-center rounded-lg",
-                          style.bgClass,
-                          style.textClass
-                        )}
-                      >
-                        <IconComp size={14} weight="duotone" />
-                      </span>
-                    ),
-                  };
-                }),
-              ]}
-            />
-          </div>
-          {errors.toEnvelopeId && (
-            <p className="sm:col-span-2 text-xs font-medium text-coral-text">
-              {errors.toEnvelopeId.message}
-            </p>
+
+          {transferMode === "ENVELOPES" ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="transfer-from">Sair de</Label>
+                <Select
+                  id="transfer-from"
+                  value={fromEnvelopeId}
+                  onChange={(e) =>
+                    setValue("fromEnvelopeId", e.target.value, {
+                      shouldValidate: true,
+                    })
+                  }
+                  options={[
+                    {
+                      value: "__FREE__",
+                      label: `Saldo Livre (${formatCents(snapshot.freeBalanceCents)})`,
+                      icon: (
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-surface-lavender text-primary">
+                          <Wallet size={14} weight="duotone" />
+                        </span>
+                      ),
+                    },
+                    ...envelopes.map((env): SelectOptionItem => {
+                      const style = getEnvelopeColorStyle(env.color);
+                      const IconComp = getEnvelopeIcon(env.icon);
+                      return {
+                        value: env.id,
+                        label: `${env.name} (${formatCents(snapshot.envelopeBalances[env.id] ?? 0)})`,
+                        icon: (
+                          <span
+                            className={cn(
+                              "inline-flex h-6 w-6 items-center justify-center rounded-lg",
+                              style.bgClass,
+                              style.textClass
+                            )}
+                          >
+                            <IconComp size={14} weight="duotone" />
+                          </span>
+                        ),
+                      };
+                    }),
+                  ]}
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="transfer-to">Ir para</Label>
+                <Select
+                  id="transfer-to"
+                  value={toEnvelopeId}
+                  onChange={(e) =>
+                    setValue("toEnvelopeId", e.target.value, {
+                      shouldValidate: true,
+                    })
+                  }
+                  options={[
+                    {
+                      value: "__FREE__",
+                      label: `Saldo Livre (${formatCents(snapshot.freeBalanceCents)})`,
+                      icon: (
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-surface-lavender text-primary">
+                          <Wallet size={14} weight="duotone" />
+                        </span>
+                      ),
+                    },
+                    ...envelopes.map((env): SelectOptionItem => {
+                      const style = getEnvelopeColorStyle(env.color);
+                      const IconComp = getEnvelopeIcon(env.icon);
+                      return {
+                        value: env.id,
+                        label: `${env.name} (${formatCents(snapshot.envelopeBalances[env.id] ?? 0)})`,
+                        icon: (
+                          <span
+                            className={cn(
+                              "inline-flex h-6 w-6 items-center justify-center rounded-lg",
+                              style.bgClass,
+                              style.textClass
+                            )}
+                          >
+                            <IconComp size={14} weight="duotone" />
+                          </span>
+                        ),
+                      };
+                    }),
+                  ]}
+                />
+              </div>
+              {errors.toEnvelopeId && (
+                <p className="sm:col-span-2 text-xs font-medium text-coral-text">
+                  {errors.toEnvelopeId.message}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="transfer-bank-from">Banco de origem</Label>
+                  <Select
+                    id="transfer-bank-from"
+                    value={bankId}
+                    onChange={(e) =>
+                      setValue("bankId", e.target.value, {
+                        shouldValidate: true,
+                      })
+                    }
+                    options={[
+                      { value: "", label: "Selecione o banco" },
+                      ...banks.map((bank): SelectOptionItem => ({
+                        value: bank.id,
+                        label: bank.name,
+                        icon: <BankIcon name={bank.name} />,
+                      })),
+                    ]}
+                  />
+                  {errors.bankId && (
+                    <p className="text-xs font-medium text-coral-text">
+                      {errors.bankId.message}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="transfer-bank-to">Banco de destino</Label>
+                  <Select
+                    id="transfer-bank-to"
+                    value={toBankId}
+                    onChange={(e) =>
+                      setValue("toBankId", e.target.value, {
+                        shouldValidate: true,
+                      })
+                    }
+                    options={[
+                      { value: "", label: "Selecione o banco" },
+                      ...banks.map((bank): SelectOptionItem => ({
+                        value: bank.id,
+                        label: bank.name,
+                        icon: <BankIcon name={bank.name} />,
+                      })),
+                    ]}
+                  />
+                  {errors.toBankId && (
+                    <p className="text-xs font-medium text-coral-text">
+                      {errors.toBankId.message}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="transfer-bank-envelope">
+                    Caixinha (referência)
+                  </Label>
+                  <span className="text-[11px] text-text-secondary">
+                    Saldo não altera
+                  </span>
+                </div>
+                <Select
+                  id="transfer-bank-envelope"
+                  value={fromEnvelopeId}
+                  onChange={(e) =>
+                    setValue("fromEnvelopeId", e.target.value, {
+                      shouldValidate: true,
+                    })
+                  }
+                  options={[
+                    {
+                      value: "__FREE__",
+                      label: `Saldo Livre (${formatCents(snapshot.freeBalanceCents)})`,
+                      icon: (
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-surface-lavender text-primary">
+                          <Wallet size={14} weight="duotone" />
+                        </span>
+                      ),
+                    },
+                    ...envelopes.map((env): SelectOptionItem => {
+                      const style = getEnvelopeColorStyle(env.color);
+                      const IconComp = getEnvelopeIcon(env.icon);
+                      return {
+                        value: env.id,
+                        label: `${env.name} (${formatCents(snapshot.envelopeBalances[env.id] ?? 0)})`,
+                        icon: (
+                          <span
+                            className={cn(
+                              "inline-flex h-6 w-6 items-center justify-center rounded-lg",
+                              style.bgClass,
+                              style.textClass
+                            )}
+                          >
+                            <IconComp size={14} weight="duotone" />
+                          </span>
+                        ),
+                      };
+                    }),
+                  ]}
+                />
+              </div>
+            </div>
           )}
         </div>
       )}
@@ -722,7 +952,11 @@ function NewTransactionForm({
           Cancelar
         </Button>
         <Button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? "Salvando..." : "Salvar movimentação"}
+          {isSubmitting
+            ? "Salvando..."
+            : isEditing
+              ? "Salvar alterações"
+              : "Salvar movimentação"}
         </Button>
       </div>
     </form>

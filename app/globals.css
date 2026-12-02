@@ -350,6 +350,22 @@
   transform: translateY(0) scale(0.995);
 }
 
+/* ── transitions-dev: Skeleton reveal ─────────────────────────── */
+.t-skeleton-reveal {
+  animation: t-skeleton-in var(--duration-slow) var(--ease-in-out) both;
+}
+
+@keyframes t-skeleton-in {
+  from {
+    opacity: 0;
+    filter: blur(var(--blur-small));
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .t-backdrop,
   .t-modal,
@@ -359,6 +375,10 @@
   .t-check svg path,
   .t-interactive-card {
     transition: none !important;
+  }
+
+  .t-skeleton-reveal {
+    animation: none !important;
   }
 
   .t-success-check {

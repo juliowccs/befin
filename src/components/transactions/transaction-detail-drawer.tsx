@@ -1,0 +1,597 @@
+"use client";
+
+import * as React from "react";
+import {
+  ArrowDownLeft,
+  ArrowLeft,
+  ArrowsLeftRight,
+  ArrowUpRight,
+  CalendarBlank,
+  CaretRight,
+  CheckCircle,
+  Clock,
+  CreditCard,
+  PencilSimple,
+  Trash,
+  Users,
+  Wallet,
+} from "@phosphor-icons/react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Drawer,
+  DrawerCloseButton,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+} from "@/components/ui/drawer";
+import { BankIcon } from "@/lib/bank-icons";
+import type {
+  BankRecord,
+  EnvelopeRecord,
+  ThirdPartyRecord,
+  TransactionRecord,
+} from "@/lib/ledger";
+import { formatCents } from "@/lib/money";
+import { cn, getUuidV7Timestamp } from "@/lib/utils";
+
+export interface TransactionDetailDrawerProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  transactions: TransactionRecord[];
+  envelopesById: Record<string, EnvelopeRecord>;
+  thirdPartiesById: Record<string, ThirdPartyRecord>;
+  banksById: Record<string, BankRecord>;
+  onEdit?: (tx: TransactionRecord) => void;
+  onDelete?: (tx: TransactionRecord) => void | Promise<void>;
+  onSettle?: (ids: string[]) => void | Promise<void>;
+  isSettling?: boolean;
+}
+
+function formatDateBr(isoDate: string): string {
+  const parts = isoDate.split("-");
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+function formatDateTimeBr(timestampMs: number): string {
+  const d = new Date(timestampMs);
+  if (Number.isNaN(d.getTime())) return "—";
+  const day = String(d.getDate()).padStart(2, "0");
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const year = d.getFullYear();
+  const hours = String(d.getHours()).padStart(2, "0");
+  const minutes = String(d.getMinutes()).padStart(2, "0");
+  return `${day}/${month}/${year} às ${hours}:${minutes}`;
+}
+
+function getTypeMeta(tx: TransactionRecord) {
+  const isIncome = tx.type === "INCOME";
+  const isTransfer = tx.type === "TRANSFER";
+  const isThirdParty = tx.third_party_id != null;
+
+  return {
+    isIncome,
+    isTransfer,
+    isThirdParty,
+    label: isIncome ? "Receita" : isTransfer ? "Transferência" : "Gasto",
+    amountPrefix: isIncome ? "+" : isTransfer ? "" : "-",
+    IconComp: isIncome
+      ? ArrowDownLeft
+      : isTransfer
+        ? ArrowsLeftRight
+        : ArrowUpRight,
+    iconBgClass: isIncome
+      ? "bg-sage-bg text-sage-text"
+      : isTransfer
+        ? "bg-surface-lavender text-primary"
+        : isThirdParty
+          ? "bg-mauve-bg text-mauve-text"
+          : "bg-amber-bg/70 text-amber-text",
+    amountClass: isIncome
+      ? "text-sage-text"
+      : isThirdParty
+        ? "text-mauve-text"
+        : "text-primary",
+  };
+}
+
+function getStatusBadge(tx: TransactionRecord): {
+  label: string;
+  variant: "sage" | "amber" | "outline";
+} {
+  if (tx.type === "EXPENSE" && tx.payment_method === "CREDIT") {
+    return tx.status === "PENDING"
+      ? { label: "Crédito: A Pagar", variant: "amber" }
+      : { label: "Crédito: Pago", variant: "outline" };
+  }
+  if (tx.third_party_id != null) {
+    return tx.status === "PENDING"
+      ? { label: "A Receber", variant: "amber" }
+      : { label: "Reembolsado", variant: "sage" };
+  }
+  return tx.status === "PENDING"
+    ? { label: "Em aberto", variant: "amber" }
+    : { label: "Pago", variant: "sage" };
+}
+
+export function TransactionDetailDrawer({
+  open,
+  onOpenChange,
+  transactions,
+  envelopesById,
+  thirdPartiesById,
+  banksById,
+  onEdit,
+  onDelete,
+  onSettle,
+  isSettling = false,
+}: TransactionDetailDrawerProps) {
+  const [focusedTxId, setFocusedTxId] = React.useState<string | null>(null);
+  const [confirmingDeleteId, setConfirmingDeleteId] = React.useState<
+    string | null
+  >(null);
+  const [isDeleting, setIsDeleting] = React.useState(false);
+  const [isLocalSettling, setIsLocalSettling] = React.useState(false);
+  const actionLockRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (!open) {
+      setFocusedTxId(null);
+      setConfirmingDeleteId(null);
+    }
+  }, [open]);
+
+  React.useEffect(() => {
+    setFocusedTxId(null);
+    setConfirmingDeleteId(null);
+  }, [transactions]);
+
+  const activeTx: TransactionRecord | null = React.useMemo(() => {
+    if (transactions.length === 0) return null;
+    if (transactions.length === 1) return transactions[0] ?? null;
+    if (focusedTxId) {
+      return transactions.find((tx) => tx.id === focusedTxId) ?? null;
+    }
+    return null;
+  }, [transactions, focusedTxId]);
+
+  const busy = isSettling || isLocalSettling || isDeleting;
+
+  const handleSettle = async (ids: string[]) => {
+    if (!onSettle || ids.length === 0 || actionLockRef.current) return;
+    actionLockRef.current = true;
+    setIsLocalSettling(true);
+    try {
+      await onSettle(ids);
+      onOpenChange(false);
+    } finally {
+      actionLockRef.current = false;
+      setIsLocalSettling(false);
+    }
+  };
+
+  const handleConfirmDelete = async (tx: TransactionRecord) => {
+    if (!onDelete || actionLockRef.current) return;
+    actionLockRef.current = true;
+    setIsDeleting(true);
+    try {
+      await onDelete(tx);
+      setConfirmingDeleteId(null);
+      onOpenChange(false);
+    } finally {
+      actionLockRef.current = false;
+      setIsDeleting(false);
+    }
+  };
+
+  const renderSingleView = (tx: TransactionRecord) => {
+    const meta = getTypeMeta(tx);
+    const statusBadge = getStatusBadge(tx);
+    const fromEnvelope = tx.from_envelope_id
+      ? envelopesById[tx.from_envelope_id]
+      : undefined;
+    const toEnvelope = tx.to_envelope_id
+      ? envelopesById[tx.to_envelope_id]
+      : undefined;
+    const thirdParty = tx.third_party_id
+      ? thirdPartiesById[tx.third_party_id]
+      : undefined;
+    const bank = tx.bank_id ? banksById[tx.bank_id] : undefined;
+
+    const createdAtMs = getUuidV7Timestamp(tx.id) ?? tx.updated_at;
+    const wasUpdatedLater = Math.abs(tx.updated_at - createdAtMs) > 60_000;
+
+    let originDestLabel = "Origem / Destino";
+    let originDestValue = "Saldo Livre";
+    if (meta.isIncome) {
+      originDestLabel = "Destino";
+      originDestValue = toEnvelope ? toEnvelope.name : "Saldo Livre";
+    } else if (meta.isTransfer) {
+      originDestLabel = "Movimento";
+      originDestValue = `${fromEnvelope ? fromEnvelope.name : "Saldo Livre"} → ${
+        toEnvelope ? toEnvelope.name : "Saldo Livre"
+      }`;
+    } else if (meta.isThirdParty) {
+      originDestLabel = "Caixinha";
+      originDestValue = "Não abate caixinha";
+    } else {
+      originDestLabel = "Origem";
+      originDestValue = fromEnvelope ? fromEnvelope.name : "Saldo Livre";
+    }
+
+    const isConfirmingDelete = confirmingDeleteId === tx.id;
+
+    return (
+      <>
+        {transactions.length > 1 && (
+          <div className="mb-2">
+            <button
+              type="button"
+              onClick={() => {
+                setFocusedTxId(null);
+                setConfirmingDeleteId(null);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl px-2 py-1 text-xs font-semibold text-primary hover:bg-surface-lavender transition-colors cursor-pointer"
+            >
+              <ArrowLeft size={14} weight="bold" />
+              Voltar ao grupo ({transactions.length})
+            </button>
+          </div>
+        )}
+
+        <DrawerHeader>
+          <div className="flex items-start gap-3 min-w-0">
+            <span
+              className={cn(
+                "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl",
+                meta.iconBgClass
+              )}
+            >
+              <meta.IconComp size={20} weight="bold" />
+            </span>
+            <div className="min-w-0">
+              <DrawerDescription className="text-xs font-semibold uppercase tracking-wide">
+                {meta.label}
+              </DrawerDescription>
+              <DrawerTitle
+                className={cn("mt-0.5 text-2xl tabular-nums", meta.amountClass)}
+              >
+                {meta.amountPrefix}
+                {formatCents(tx.amount_cents)}
+              </DrawerTitle>
+            </div>
+          </div>
+          <DrawerCloseButton onClick={() => onOpenChange(false)} />
+        </DrawerHeader>
+
+        <div className="flex flex-col gap-4">
+          {/* Full Description */}
+          <div className="rounded-2xl border border-border-subtle bg-canvas/60 p-3.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+              Descrição
+            </span>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm sm:text-base font-medium leading-relaxed text-primary">
+              {tx.description}
+            </p>
+          </div>
+
+          {/* Metadata Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="rounded-2xl border border-border-subtle bg-surface p-3">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+                <CalendarBlank size={13} weight="bold" />
+                Data da movimentação
+              </span>
+              <p className="mt-1 text-sm font-semibold text-primary tabular-nums">
+                {formatDateBr(tx.date)}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-border-subtle bg-surface p-3">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+                <Clock size={13} weight="bold" />
+                Registrado em
+              </span>
+              <p className="mt-1 text-sm font-semibold text-primary tabular-nums">
+                {formatDateTimeBr(createdAtMs)}
+              </p>
+              {wasUpdatedLater && (
+                <p className="mt-0.5 text-[11px] text-text-secondary tabular-nums">
+                  Atualizado em {formatDateTimeBr(tx.updated_at)}
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-border-subtle bg-surface p-3">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+                <Wallet size={13} weight="bold" />
+                {originDestLabel}
+              </span>
+              <p className="mt-1 text-sm font-semibold text-primary break-words">
+                {originDestValue}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-border-subtle bg-surface p-3">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+                <CreditCard size={13} weight="bold" />
+                Pagamento &amp; Status
+              </span>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-semibold text-primary">
+                  {tx.payment_method === "CREDIT" ? "Crédito" : "Pix / Débito"}
+                </span>
+                <Badge variant={statusBadge.variant}>
+                  {statusBadge.label}
+                </Badge>
+              </div>
+            </div>
+
+            {meta.isThirdParty && (
+              <div className="rounded-2xl border border-border-subtle bg-surface p-3">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+                  <Users size={13} weight="bold" />
+                  Terceiro
+                </span>
+                <p className="mt-1 text-sm font-semibold text-mauve-text">
+                  {thirdParty ? thirdParty.name : "Pessoa removida"}
+                </p>
+              </div>
+            )}
+
+            {tx.bank_id && (
+              <div className="rounded-2xl border border-border-subtle bg-surface p-3">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+                  Banco
+                </span>
+                <div className="mt-1 flex items-center gap-2">
+                  <BankIcon
+                    name={bank?.name ?? ""}
+                    className="h-5 w-5 shrink-0"
+                  />
+                  <p className="text-sm font-semibold text-primary break-words">
+                    {bank ? bank.name : "Banco removido"}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Inline Delete Confirmation or Footer Actions */}
+          {isConfirmingDelete ? (
+            <div className="rounded-2xl border border-coral-text/25 bg-coral-bg/50 p-3.5">
+              <p className="text-sm font-semibold text-coral-text">
+                Tem certeza que deseja excluir esta movimentação? Esta ação não
+                pode ser desfeita.
+              </p>
+              <div className="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isDeleting}
+                  onClick={() => setConfirmingDeleteId(null)}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  size="sm"
+                  variant="coral"
+                  disabled={isDeleting}
+                  onClick={() => void handleConfirmDelete(tx)}
+                >
+                  {isDeleting ? "Excluindo..." : "Confirmar exclusão"}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border-subtle">
+              {tx.status === "PENDING" && onSettle && (
+                <Button
+                  size="sm"
+                  variant={meta.isThirdParty ? "mauve" : "sage"}
+                  disabled={busy}
+                  onClick={() => void handleSettle([tx.id])}
+                >
+                  <CheckCircle size={15} weight="bold" />
+                  {meta.isThirdParty ? "Marcar recebido" : "Quitar"}
+                </Button>
+              )}
+
+              {onEdit && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    onOpenChange(false);
+                    onEdit(tx);
+                  }}
+                >
+                  <PencilSimple size={15} weight="bold" />
+                  Editar
+                </Button>
+              )}
+
+              {onDelete && (
+                <Button
+                  size="sm"
+                  variant="coral"
+                  disabled={busy}
+                  onClick={() => setConfirmingDeleteId(tx.id)}
+                >
+                  <Trash size={15} weight="bold" />
+                  Excluir
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      </>
+    );
+  };
+
+  const renderGroupView = () => {
+    const totalCents = transactions.reduce(
+      (sum, tx) => sum + tx.amount_cents,
+      0
+    );
+    const pendingTxs = transactions.filter((tx) => tx.status === "PENDING");
+    const paidTxs = transactions.filter((tx) => tx.status === "PAID");
+    const pendingCents = pendingTxs.reduce(
+      (sum, tx) => sum + tx.amount_cents,
+      0
+    );
+    const paidCents = paidTxs.reduce((sum, tx) => sum + tx.amount_cents, 0);
+    const pendingIds = pendingTxs.map((tx) => tx.id);
+
+    return (
+      <>
+        <DrawerHeader>
+          <div className="min-w-0">
+            <DrawerDescription className="text-xs font-semibold uppercase tracking-wide">
+              Resumo de {transactions.length} movimentações
+            </DrawerDescription>
+            <DrawerTitle className="mt-0.5 text-2xl tabular-nums">
+              {formatCents(totalCents)}
+            </DrawerTitle>
+          </div>
+          <DrawerCloseButton onClick={() => onOpenChange(false)} />
+        </DrawerHeader>
+
+        <div className="flex flex-col gap-4">
+          {pendingTxs.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="amber" className="tabular-nums">
+                {pendingTxs.length} em aberto ({formatCents(pendingCents)})
+              </Badge>
+              {paidTxs.length > 0 && (
+                <Badge variant="sage" className="tabular-nums">
+                  {paidTxs.length} pago(s) ({formatCents(paidCents)})
+                </Badge>
+              )}
+            </div>
+          )}
+
+          <div className="flex max-h-[45vh] flex-col gap-2 overflow-y-auto pr-1">
+            {transactions.map((tx) => {
+              const meta = getTypeMeta(tx);
+              const statusBadge = getStatusBadge(tx);
+              const fromEnvelope = tx.from_envelope_id
+                ? envelopesById[tx.from_envelope_id]
+                : undefined;
+              const toEnvelope = tx.to_envelope_id
+                ? envelopesById[tx.to_envelope_id]
+                : undefined;
+              const thirdParty = tx.third_party_id
+                ? thirdPartiesById[tx.third_party_id]
+                : undefined;
+
+              return (
+                <button
+                  key={tx.id}
+                  type="button"
+                  onClick={() => setFocusedTxId(tx.id)}
+                  className="flex w-full items-start justify-between gap-3 rounded-2xl border border-border-subtle bg-canvas/50 p-3 text-left transition-colors hover:border-accent-soft hover:bg-surface-lavender/40 cursor-pointer"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <span
+                      className={cn(
+                        "mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl",
+                        meta.iconBgClass
+                      )}
+                    >
+                      <meta.IconComp size={15} weight="bold" />
+                    </span>
+
+                    <div className="min-w-0 flex-1">
+                      <p className="whitespace-pre-wrap break-words text-sm font-semibold leading-snug text-primary">
+                        {tx.description}
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs text-text-secondary tabular-nums">
+                          {formatDateBr(tx.date)}
+                        </span>
+                        {meta.isThirdParty ? (
+                          <Badge variant="mauve">
+                            {thirdParty ? thirdParty.name : "Terceiro"}
+                          </Badge>
+                        ) : meta.isTransfer ? (
+                          <Badge variant="lavender">
+                            {fromEnvelope ? fromEnvelope.name : "Saldo Livre"} →{" "}
+                            {toEnvelope ? toEnvelope.name : "Saldo Livre"}
+                          </Badge>
+                        ) : meta.isIncome ? (
+                          <Badge variant="sage">
+                            {toEnvelope ? toEnvelope.name : "Saldo Livre"}
+                          </Badge>
+                        ) : (
+                          <Badge variant="lavender">
+                            {fromEnvelope ? fromEnvelope.name : "Saldo Livre"}
+                          </Badge>
+                        )}
+                        {tx.status === "PENDING" && (
+                          <Badge variant={statusBadge.variant}>
+                            {statusBadge.label}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                    <span
+                      className={cn(
+                        "text-sm font-bold tabular-nums",
+                        meta.amountClass
+                      )}
+                    >
+                      {meta.amountPrefix}
+                      {formatCents(tx.amount_cents)}
+                    </span>
+                    <CaretRight
+                      size={14}
+                      weight="bold"
+                      className="text-text-secondary"
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border-subtle">
+            {pendingIds.length > 0 && onSettle && (
+              <Button
+                size="sm"
+                variant="sage"
+                disabled={busy}
+                onClick={() => void handleSettle(pendingIds)}
+              >
+                <CheckCircle size={15} weight="bold" />
+                Quitar pendentes ({pendingIds.length})
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+            >
+              Fechar
+            </Button>
+          </div>
+        </div>
+      </>
+    );
+  };
+
+  return (
+    <Drawer open={open && transactions.length > 0} onOpenChange={onOpenChange}>
+      {activeTx
+        ? renderSingleView(activeTx)
+        : transactions.length > 1
+          ? renderGroupView()
+          : null}
+    </Drawer>
+  );
+}

@@ -106,7 +106,9 @@ describe("transactionFormSchema", () => {
         paymentMethod: "PIX_DEBIT",
         fromEnvelopeId: "env-1",
         toEnvelopeId: "env-1",
+        transferMode: "ENVELOPES",
         bankId: "",
+        toBankId: "",
         isThirdParty: false,
         thirdPartyId: "",
       }).success
@@ -121,9 +123,50 @@ describe("transactionFormSchema", () => {
         paymentMethod: "PIX_DEBIT",
         fromEnvelopeId: "__FREE__",
         toEnvelopeId: "__FREE__",
+        transferMode: "ENVELOPES",
         bankId: "",
+        toBankId: "",
         isThirdParty: false,
         thirdPartyId: "",
+      }).success
+    ).toBe(false);
+  });
+
+  it("validates bank-to-bank transfers (allows same envelope, rejects equal or missing banks)", () => {
+    const base = {
+      type: "TRANSFER" as const,
+      amount: "250,00",
+      description: "Mudança de banco",
+      date: "2026-12-02",
+      paymentMethod: "PIX_DEBIT" as const,
+      fromEnvelopeId: "env-1",
+      toEnvelopeId: "env-1",
+      transferMode: "BANKS" as const,
+      isThirdParty: false,
+      thirdPartyId: "",
+    };
+
+    expect(
+      transactionFormSchema.safeParse({
+        ...base,
+        bankId: "bank-1",
+        toBankId: "bank-2",
+      }).success
+    ).toBe(true);
+
+    expect(
+      transactionFormSchema.safeParse({
+        ...base,
+        bankId: "bank-1",
+        toBankId: "bank-1",
+      }).success
+    ).toBe(false);
+
+    expect(
+      transactionFormSchema.safeParse({
+        ...base,
+        bankId: "",
+        toBankId: "bank-2",
       }).success
     ).toBe(false);
   });
