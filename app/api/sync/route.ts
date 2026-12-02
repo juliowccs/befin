@@ -176,6 +176,7 @@ export async function POST(req: Request) {
             to_envelope_id: row.to_envelope_id ?? null,
             third_party_id: row.third_party_id ?? null,
             bank_id: row.bank_id ?? null,
+            to_bank_id: row.to_bank_id ?? null,
             updated_at: row.updated_at,
             deleted_at: row.deleted_at ?? null,
           })
@@ -192,6 +193,7 @@ export async function POST(req: Request) {
               to_envelope_id: sql`excluded.to_envelope_id`,
               third_party_id: sql`excluded.third_party_id`,
               bank_id: sql`excluded.bank_id`,
+              to_bank_id: sql`excluded.to_bank_id`,
               updated_at: sql`excluded.updated_at`,
               deleted_at: sql`excluded.deleted_at`,
             },

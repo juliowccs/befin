@@ -140,6 +140,7 @@ export const transactions = sqliteTable(
     to_envelope_id: text("to_envelope_id"),
     third_party_id: text("third_party_id"),
     bank_id: text("bank_id"),
+    to_bank_id: text("to_bank_id"),
     updated_at: integer("updated_at").notNull(),
     deleted_at: integer("deleted_at"),
   },

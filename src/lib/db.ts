@@ -30,6 +30,14 @@ export class BefinDatabase extends Dexie {
         "id, type, date, status, payment_method, from_envelope_id, to_envelope_id, third_party_id, bank_id, updated_at, deleted_at",
       reconciliations: "id, date, updated_at, deleted_at",
     });
+    this.version(2).stores({
+      banks: "id, name, updated_at, deleted_at",
+      envelopes: "id, name, is_emergency_fund, updated_at, deleted_at",
+      third_parties: "id, name, updated_at, deleted_at",
+      transactions:
+        "id, type, date, status, payment_method, from_envelope_id, to_envelope_id, third_party_id, bank_id, to_bank_id, updated_at, deleted_at",
+      reconciliations: "id, date, updated_at, deleted_at",
+    });
   }
 }
 
@@ -214,6 +222,7 @@ export async function addTransaction(
 ): Promise<TransactionRecord> {
   const record: TransactionRecord = {
     ...input,
+    to_bank_id: input.to_bank_id ?? null,
     id: generateId(),
     amount_cents: Math.trunc(input.amount_cents),
     description: input.description.trim(),
@@ -232,6 +241,7 @@ export async function addTransactionsBulk(
   const now = Date.now();
   const records: TransactionRecord[] = inputs.map((input, idx) => ({
     ...input,
+    to_bank_id: input.to_bank_id ?? null,
     id: generateId(),
     amount_cents: Math.trunc(input.amount_cents),
     description: input.description.trim(),
@@ -241,6 +251,20 @@ export async function addTransactionsBulk(
   await db.transactions.bulkAdd(records);
   notifyLocalMutation();
   return records;
+}
+
+export async function updateTransaction(
+  id: string,
+  input: NewTransactionInput
+): Promise<void> {
+  await db.transactions.update(id, {
+    ...input,
+    to_bank_id: input.to_bank_id ?? null,
+    amount_cents: Math.trunc(input.amount_cents),
+    description: input.description.trim(),
+    updated_at: Date.now(),
+  });
+  notifyLocalMutation();
 }
 
 export async function deleteTransaction(id: string): Promise<void> {

@@ -249,6 +249,7 @@ export async function collectLocalChanges(
       to_envelope_id: row.to_envelope_id ?? null,
       third_party_id: row.third_party_id ?? null,
       bank_id: row.bank_id ?? null,
+      to_bank_id: row.to_bank_id ?? null,
       updated_at: Math.trunc(row.updated_at),
       deleted_at: row.deleted_at ?? null,
     }));
@@ -402,6 +403,7 @@ export async function applyRemoteChangesToDb(
         to_envelope_id: row.to_envelope_id ?? null,
         third_party_id: row.third_party_id ?? null,
         bank_id: row.bank_id ?? null,
+        to_bank_id: row.to_bank_id ?? null,
         updated_at: row.updated_at,
         deleted_at: row.deleted_at ?? null,
       }),

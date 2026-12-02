@@ -317,4 +317,30 @@ describe("ledger domain rules", () => {
     expect(snap.receivablesByThirdParty["tp-1"]).toBe(0);
     expect(snap.thirdPartyReceivableCents).toBe(0);
   });
+
+  it("keeps envelope balance and expectedBankBalanceCents unchanged on bank-to-bank TRANSFER in same envelope", () => {
+    const txs: TransactionRecord[] = [
+      makeTx({
+        id: "tx-in",
+        type: "INCOME",
+        amount_cents: 100000,
+        to_envelope_id: "env-emergency",
+        bank_id: "bank-nubank",
+      }),
+      makeTx({
+        id: "tx-bank-transfer",
+        type: "TRANSFER",
+        amount_cents: 40000,
+        from_envelope_id: "env-emergency",
+        to_envelope_id: "env-emergency",
+        bank_id: "bank-nubank",
+        to_bank_id: "bank-itau",
+      }),
+    ];
+
+    const snap = calculateLedgerSnapshot(txs, envelopes, thirdParties);
+    expect(snap.envelopeBalances["env-emergency"]).toBe(100000);
+    expect(snap.totalEnvelopesCents).toBe(100000);
+    expect(snap.expectedBankBalanceCents).toBe(100000);
+  });
 });

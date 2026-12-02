@@ -1,0 +1,1 @@
+ALTER TABLE `transactions` ADD `to_bank_id` text;

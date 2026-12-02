@@ -48,6 +48,7 @@ export interface TransactionRecord {
   to_envelope_id: string | null;
   third_party_id: string | null;
   bank_id: string | null;
+  to_bank_id?: string | null;
   updated_at: number;
   deleted_at?: number | null;
 }

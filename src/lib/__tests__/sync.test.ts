@@ -328,4 +328,55 @@ describe("Sync Engine: applyRemoteChangesToDb (Last-Write-Wins)", () => {
     // Local transaction is newer (9000 > 8500), so remote soft-delete does NOT overwrite it
     expect((await db.transactions.get("tx-1"))?.deleted_at).toBeNull();
   });
+
+  it("collects and applies to_bank_id on bank-to-bank TRANSFER transactions", async () => {
+    const db = createMemoryDatabase({
+      transactions: [
+        {
+          id: "tx-bank-tr",
+          type: "TRANSFER",
+          amount_cents: 50000,
+          description: "Nubank → Itaú",
+          date: "2026-12-02",
+          payment_method: "PIX_DEBIT",
+          status: "PAID",
+          from_envelope_id: "env-1",
+          to_envelope_id: "env-1",
+          third_party_id: null,
+          bank_id: "bank-1",
+          to_bank_id: "bank-2",
+          updated_at: 3000,
+          deleted_at: null,
+        },
+      ],
+    });
+
+    const collected = await collectLocalChanges(db, 0);
+    expect(syncPayloadSchema.safeParse({ last_synced_at: 0, changes: collected.changes }).success).toBe(true);
+    expect(collected.changes.transactions?.[0]?.to_bank_id).toBe("bank-2");
+
+    const targetDb = createMemoryDatabase();
+    await applyRemoteChangesToDb(targetDb, {
+      transactions: [
+        {
+          id: "tx-bank-tr",
+          user_id: "user-1",
+          type: "TRANSFER",
+          amount_cents: 50000,
+          description: "Nubank → Itaú",
+          date: "2026-12-02",
+          payment_method: "PIX_DEBIT",
+          status: "PAID",
+          from_envelope_id: "env-1",
+          to_envelope_id: "env-1",
+          third_party_id: null,
+          bank_id: "bank-1",
+          to_bank_id: "bank-2",
+          updated_at: 3000,
+          deleted_at: null,
+        },
+      ],
+    });
+    expect((await targetDb.transactions.get("tx-bank-tr"))?.to_bank_id).toBe("bank-2");
+  });
 });
