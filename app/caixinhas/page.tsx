@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { toast } from "sonner";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import { AnimatePresence, motion } from "motion/react";
@@ -202,7 +203,7 @@ export default function CaixinhasPage() {
                         <IconComp size={24} weight="duotone" />
                       </span>
                       <div className="min-w-0">
-                        <h2 className="truncate font-display text-lg font-bold leading-snug text-primary">
+                        <h2 className="line-clamp-2 font-display text-lg font-bold leading-snug text-primary">
                           {env.name}
                         </h2>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -233,7 +234,11 @@ export default function CaixinhasPage() {
                         size="icon-sm"
                         variant="ghost"
                         aria-label={`Excluir ${env.name}`}
-                        onClick={() => void deleteEnvelope(env.id)}
+                        onClick={() =>
+                          void deleteEnvelope(env.id).then(() =>
+                            toast.success(`Caixinha "${env.name}" excluída`)
+                          )
+                        }
                         className="text-coral-text hover:bg-coral-bg/70"
                       >
                         <Trash size={16} />
@@ -351,6 +356,7 @@ function EnvelopeForm({
         icon: values.icon,
         is_emergency_fund: values.isEmergencyFund,
       });
+      toast.success("Caixinha atualizada");
     } else {
       await addEnvelope({
         name: values.name,
@@ -358,6 +364,7 @@ function EnvelopeForm({
         icon: values.icon,
         is_emergency_fund: values.isEmergencyFund,
       });
+      toast.success("Caixinha criada");
     }
     onClose();
   };

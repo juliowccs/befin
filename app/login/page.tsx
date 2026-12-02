@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, GoogleLogo, SignIn } from "@phosphor-icons/react";
+import { ArrowLeft, Eye, EyeSlash, GoogleLogo, SignIn } from "@phosphor-icons/react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { BefinMark, BefinWordmark } from "@/components/brand/befin-logo";
@@ -20,10 +20,53 @@ import { Label } from "@/components/ui/label";
 import { authClient } from "@/src/lib/auth-client";
 import { type LoginFormValues, loginSchema } from "@/src/lib/schemas/auth";
 
+function translateAuthError(
+  error: { code?: string; message?: string } | null | undefined,
+  fallback: string,
+): string {
+  if (!error) return fallback;
+
+  const code = error.code?.toUpperCase() ?? "";
+  const message = error.message?.toLowerCase() ?? "";
+
+  if (
+    code === "INVALID_EMAIL_OR_PASSWORD" ||
+    message.includes("invalid email or password") ||
+    message.includes("invalid credentials")
+  ) {
+    return "E-mail ou senha inválidos. Tente novamente.";
+  }
+  if (code === "USER_NOT_FOUND" || message.includes("user not found")) {
+    return "Nenhuma conta encontrada com este e-mail.";
+  }
+  if (
+    code === "EMAIL_NOT_VERIFIED" ||
+    message.includes("email not verified")
+  ) {
+    return "E-mail ainda não verificado. Verifique sua caixa de entrada.";
+  }
+  if (
+    code === "TOO_MANY_REQUESTS" ||
+    message.includes("too many requests") ||
+    message.includes("rate limit")
+  ) {
+    return "Muitas tentativas. Aguarde um momento e tente novamente.";
+  }
+  if (
+    code === "ACCOUNT_NOT_FOUND" ||
+    message.includes("account not found")
+  ) {
+    return "Conta não encontrada. Tente entrar com outro método.";
+  }
+
+  return fallback;
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [serverError, setServerError] = React.useState<string | null>(null);
   const [isGoogleLoading, setIsGoogleLoading] = React.useState(false);
+  const [showPassword, setShowPassword] = React.useState(false);
 
   const {
     register,
@@ -48,7 +91,10 @@ export default function LoginPage() {
       });
       if (result.error) {
         setServerError(
-          result.error.message || "E-mail ou senha inválidos. Tente novamente.",
+          translateAuthError(
+            result.error,
+            "E-mail ou senha inválidos. Tente novamente.",
+          ),
         );
         return;
       }
@@ -69,8 +115,10 @@ export default function LoginPage() {
       });
       if (result?.error) {
         setServerError(
-          result.error.message ||
+          translateAuthError(
+            result.error,
             "Login com Google indisponível no momento. Verifique as credenciais OAuth.",
+          ),
         );
       }
     } catch {
@@ -148,14 +196,29 @@ export default function LoginPage() {
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="login-password">Senha</Label>
-              <Input
-                id="login-password"
-                type="password"
-                autoComplete="current-password"
-                placeholder="••••••••"
-                aria-invalid={Boolean(errors.password)}
-                {...register("password")}
-              />
+              <div className="relative">
+                <Input
+                  id="login-password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  placeholder="••••••••"
+                  className="pr-10"
+                  aria-invalid={Boolean(errors.password)}
+                  {...register("password")}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Ocultar senha" : "Ver senha"}
+                  className="absolute inset-y-0 right-0 flex cursor-pointer items-center px-3 text-text-secondary hover:text-primary"
+                >
+                  {showPassword ? (
+                    <EyeSlash size={18} weight="bold" />
+                  ) : (
+                    <Eye size={18} weight="bold" />
+                  )}
+                </button>
+              </div>
               {errors.password && (
                 <p className="text-xs font-medium text-coral-text">
                   {errors.password.message}

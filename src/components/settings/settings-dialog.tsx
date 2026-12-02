@@ -3,6 +3,7 @@
 import { BankIcon } from "@/lib/bank-icons";
 
 import * as React from "react";
+import { toast } from "sonner";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -162,11 +163,13 @@ export function SettingsDialog({
       balance_cents: parseCentsInput(values.balance),
     });
     setEditingBankId(null);
+    toast.success("Banco atualizado");
   };
 
   const handleAddPerson = async (values: QuickThirdPartyValues) => {
     await addThirdParty(values.name);
     addPersonForm.reset();
+    toast.success("Pessoa adicionada");
   };
 
   const handleSavePersonEdit = async (
@@ -175,6 +178,7 @@ export function SettingsDialog({
   ) => {
     await updateThirdParty(id, values.name);
     setEditingPersonId(null);
+    toast.success("Pessoa atualizada");
   };
 
   const handleExportJson = async () => {
@@ -619,7 +623,11 @@ export function SettingsDialog({
                             size="icon-sm"
                             variant="ghost"
                             aria-label={`Remover ${person.name}`}
-                            onClick={() => deleteThirdParty(person.id)}
+                            onClick={() =>
+                              void deleteThirdParty(person.id).then(() =>
+                                toast.success(`"${person.name}" removido`)
+                              )
+                            }
                             className="text-coral-text hover:bg-coral-bg/60"
                           >
                             <Trash size={16} />

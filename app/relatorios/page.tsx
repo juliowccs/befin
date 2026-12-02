@@ -428,16 +428,16 @@ export default function RelatoriosPage() {
                       paddingAngle={3}
                       strokeWidth={2}
                     >
-                      {envelopeData.map((entry) => (
-                        <Cell key={entry.name} fill={entry.fill} />
+                      {envelopeData.map((entry, index) => (
+                        <Cell key={`${entry.name}-${index}`} fill={entry.fill} />
                       ))}
                     </Pie>
                   </PieChart>
                 </ChartContainer>
                 <div className="flex flex-wrap gap-2 justify-center">
-                  {envelopeData.map((entry) => (
+                  {envelopeData.map((entry, index) => (
                     <span
-                      key={entry.name}
+                      key={`${entry.name}-${index}`}
                       className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-canvas px-2.5 py-1 text-xs"
                     >
                       <span
@@ -503,8 +503,8 @@ export default function RelatoriosPage() {
                     }
                   />
                   <Bar dataKey="amountBrl" name="amountBrl" radius={8}>
-                    {envelopeData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.fill} />
+                    {envelopeData.map((entry, index) => (
+                      <Cell key={`${entry.name}-${index}`} fill={entry.fill} />
                     ))}
                   </Bar>
                 </BarChart>
@@ -551,14 +551,12 @@ export default function RelatoriosPage() {
                   <Bar
                     dataKey="pixDebitBrl"
                     name="pixDebitBrl"
-                    stackId="pay"
                     fill="#7C6CE0"
-                    radius={[0, 0, 6, 6]}
+                    radius={[6, 6, 0, 0]}
                   />
                   <Bar
                     dataKey="creditBrl"
                     name="creditBrl"
-                    stackId="pay"
                     fill="#D98A2B"
                     radius={[6, 6, 0, 0]}
                   />

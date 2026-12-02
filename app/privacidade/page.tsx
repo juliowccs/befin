@@ -76,8 +76,8 @@ export default function PrivacidadePage() {
             </h2>
             <p>
               Utilizamos apenas cookies estritamente necessários para manter sua
-              sessão autenticada com segurança via Better Auth. Não utilizamos
-              cookies de rastreamento ou marketing.
+              sessão autenticada com segurança. Não utilizamos cookies de
+              rastreamento ou marketing.
             </p>
           </section>
 

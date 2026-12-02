@@ -22,6 +22,7 @@ import type { EnvelopeRecord } from "@/lib/ledger";
 import {
   distributeByPercentages,
   formatCents,
+  maskCurrencyInput,
   parseCentsInput,
 } from "@/lib/money";
 import {
@@ -158,7 +159,10 @@ function DistributeForm({
     }
   };
 
+  const submitLockRef = React.useRef(false);
+
   const onSubmit = async (values: DistributeFormValues) => {
+    if (submitLockRef.current) return;
     setServerError(null);
 
     if (safeFreeBalance <= 0) {
@@ -178,6 +182,7 @@ function DistributeForm({
       return;
     }
 
+    submitLockRef.current = true;
     try {
       const allocations = envelopes
         .map((env, idx) => {
@@ -213,6 +218,8 @@ function DistributeForm({
       setServerError(
         err instanceof Error ? err.message : "Erro ao distribuir Saldo Livre."
       );
+    } finally {
+      submitLockRef.current = false;
     }
   };
 
@@ -305,11 +312,20 @@ function DistributeForm({
 
                 <div className="relative w-32 shrink-0">
                   <Input
-                    inputMode="decimal"
+                    inputMode={mode === "FIXED" ? "numeric" : "decimal"}
                     placeholder={mode === "FIXED" ? "0,00" : "0"}
                     className="min-h-10 h-10 pr-8 text-right tabular-nums font-semibold"
                     aria-label={`${env.name} em ${mode === "FIXED" ? "reais" : "porcentagem"}`}
-                    {...register(`allocations.${env.id}`)}
+                    value={watchedAllocations?.[env.id] ?? ""}
+                    onChange={(e) => {
+                      const nextValue =
+                        mode === "FIXED"
+                          ? maskCurrencyInput(e.target.value)
+                          : e.target.value;
+                      setValue(`allocations.${env.id}`, nextValue, {
+                        shouldDirty: true,
+                      });
+                    }}
                   />
                   <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-text-secondary">
                     {mode === "FIXED" ? "R$" : "%"}

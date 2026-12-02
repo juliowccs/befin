@@ -3,6 +3,7 @@
 import { BankIcon } from "@/lib/bank-icons";
 
 import * as React from "react";
+import { toast } from "sonner";
 import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
@@ -19,6 +20,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import { useAppShell } from "@/components/layout/app-shell";
+import { TransactionDetailDrawer } from "@/components/transactions/transaction-detail-drawer";
 import { TransactionRow } from "@/components/transactions/transaction-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +38,7 @@ import {
   applyYieldSurplusToEmergencyFundInDb,
   deleteTransaction,
   saveReconciliationInDb,
+  settleTransactionsInDb,
   updateBank,
 } from "@/lib/db";
 import { calculateReconciliation } from "@/lib/ledger";
@@ -61,6 +64,7 @@ export default function ConciliarPage() {
   const [feedbackBanner, setFeedbackBanner] = React.useState<string | null>(
     null
   );
+  const [detailTxId, setDetailTxId] = React.useState<string | null>(null);
 
   const {
     register,
@@ -89,6 +93,17 @@ export default function ConciliarPage() {
     () => Object.fromEntries(thirdParties.map((tp) => [tp.id, tp])),
     [thirdParties]
   );
+
+  const banksById = React.useMemo(
+    () => Object.fromEntries(banks.map((b) => [b.id, b])),
+    [banks]
+  );
+
+  const detailTransactions = React.useMemo(() => {
+    if (!detailTxId) return [];
+    const found = transactions.find((tx) => tx.id === detailTxId);
+    return found ? [found] : [];
+  }, [detailTxId, transactions]);
 
   const effectiveBankValues = React.useMemo(() => {
     const balanceInputs = watchedBalanceInputs ?? {};
@@ -159,6 +174,7 @@ export default function ConciliarPage() {
     });
     setValue("notes", "");
     setFeedbackBanner("Registro de conciliação salvo no histórico.");
+    toast.success("Registro de conciliação salvo no histórico.");
   });
 
   const handleSendSurplusToEmergency = handleSubmit(async (values) => {
@@ -177,6 +193,11 @@ export default function ConciliarPage() {
     setValue("yieldInputs", {});
     setValue("notes", "");
     setFeedbackBanner(
+      `Sobra de ${formatCents(reconciliation.discrepancyCents)} enviada para ${
+        emergencyEnvelope?.name ?? "Reserva de Emergência"
+      }!`
+    );
+    toast.success(
       `Sobra de ${formatCents(reconciliation.discrepancyCents)} enviada para ${
         emergencyEnvelope?.name ?? "Reserva de Emergência"
       }!`
@@ -405,7 +426,7 @@ export default function ConciliarPage() {
             <div className="flex flex-col sm:flex-row gap-2.5">
               <div className="flex-1 flex flex-col gap-1">
                 <Input
-                  placeholder="Observação opcional (ex: Fechamento do mês)..."
+                  placeholder="Observação opcional..."
                   aria-invalid={Boolean(errors.notes)}
                   className="bg-surface"
                   {...register("notes")}
@@ -614,7 +635,13 @@ export default function ConciliarPage() {
                     transaction={tx}
                     envelopesById={envelopesById}
                     thirdPartiesById={thirdPartiesById}
-                    onDelete={(item) => void deleteTransaction(item.id)}
+                    banksById={banksById}
+                    onRowClick={(item) => setDetailTxId(item.id)}
+                    onDelete={(item) =>
+                      void deleteTransaction(item.id).then(() =>
+                        toast.success("Movimentação excluída")
+                      )
+                    }
                   />
                 ))}
               </AnimatePresence>
@@ -687,6 +714,27 @@ export default function ConciliarPage() {
           </CardContent>
         </Card>
       )}
+
+      <TransactionDetailDrawer
+        open={Boolean(detailTxId)}
+        onOpenChange={(open) => {
+          if (!open) setDetailTxId(null);
+        }}
+        transactions={detailTransactions}
+        envelopesById={envelopesById}
+        thirdPartiesById={thirdPartiesById}
+        banksById={banksById}
+        onDelete={(item) =>
+          deleteTransaction(item.id).then(() => {
+            toast.success("Movimentação excluída");
+          })
+        }
+        onSettle={(ids) =>
+          settleTransactionsInDb(ids).then(() => {
+            toast.success("Lançamento quitado");
+          })
+        }
+      />
     </div>
   );
 }

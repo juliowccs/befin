@@ -1,17 +1,21 @@
 "use client";
 
 import * as React from "react";
+import { toast } from "sonner";
 import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
   CheckCircle,
   CreditCard,
+  Eye,
   Funnel,
   MagnifyingGlass,
   Users,
   X,
 } from "@phosphor-icons/react";
+import { NewTransactionDialog } from "@/components/transactions/new-transaction-dialog";
+import { TransactionDetailDrawer } from "@/components/transactions/transaction-detail-drawer";
 import { TransactionRow } from "@/components/transactions/transaction-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -60,7 +64,7 @@ function ExtratoContent() {
       ? initialStatusParam
       : "ALL";
 
-  const { isLoading, envelopes, thirdParties, transactions, snapshot } =
+  const { isLoading, banks, envelopes, thirdParties, transactions, snapshot } =
     useBefinData();
 
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -78,15 +82,39 @@ function ExtratoContent() {
   );
   const [anchorIndex, setAnchorIndex] = React.useState<number | null>(null);
   const [isSettling, setIsSettling] = React.useState(false);
+  const [editingTransaction, setEditingTransaction] = React.useState<
+    import("@/lib/ledger").TransactionRecord | null
+  >(null);
+  const [editSessionKey, setEditSessionKey] = React.useState(0);
+  const [detailIds, setDetailIds] = React.useState<string[]>([]);
+  const [isDetailOpen, setIsDetailOpen] = React.useState(false);
 
   const envelopesById = React.useMemo(
     () => Object.fromEntries(envelopes.map((env) => [env.id, env])),
     [envelopes]
   );
 
+  const banksById = React.useMemo(
+    () => Object.fromEntries(banks.map((b) => [b.id, b])),
+    [banks]
+  );
+
   const thirdPartiesById = React.useMemo(
     () => Object.fromEntries(thirdParties.map((tp) => [tp.id, tp])),
     [thirdParties]
+  );
+
+  const transactionsById = React.useMemo(
+    () => Object.fromEntries(transactions.map((tx) => [tx.id, tx])),
+    [transactions]
+  );
+
+  const detailTransactions = React.useMemo(
+    () =>
+      detailIds
+        .map((id) => transactionsById[id])
+        .filter((tx): tx is TransactionRecord => Boolean(tx)),
+    [detailIds, transactionsById]
   );
 
   const userPendingCreditTxs = React.useMemo(
@@ -218,14 +246,23 @@ function ExtratoContent() {
     [selectedTransactions]
   );
 
+  const settleLockRef = React.useRef(false);
+
   const handleSettleIds = async (ids: string[]) => {
-    if (ids.length === 0) return;
+    if (ids.length === 0 || settleLockRef.current) return;
+    settleLockRef.current = true;
     setIsSettling(true);
     try {
       await settleTransactionsInDb(ids);
       setSelectedIds(new Set());
       setAnchorIndex(null);
+      toast.success(
+        ids.length === 1
+          ? "Lançamento quitado"
+          : `${ids.length} lançamentos quitados`
+      );
     } finally {
+      settleLockRef.current = false;
       setIsSettling(false);
     }
   };
@@ -259,7 +296,7 @@ function ExtratoContent() {
       </div>
 
       {/* Open Invoice Panel (Ela vs Terceiros) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
         <Card className="border-amber-text/15 bg-amber-bg/40">
           <CardHeader className="pb-3">
             <div className="flex items-start justify-between gap-3">
@@ -537,14 +574,29 @@ function ExtratoContent() {
                 transaction={tx}
                 envelopesById={envelopesById}
                 thirdPartiesById={thirdPartiesById}
+                banksById={banksById}
                 selectable
+                onEdit={(item) => {
+                  setEditingTransaction(item);
+                  setEditSessionKey((k) => k + 1);
+                }}
                 selected={selectedIds.has(tx.id)}
-                onRowClick={(item, event) =>
+                onRowClick={(item, event) => {
+                  if (
+                    selectedIds.size === 0 &&
+                    !event.shiftKey &&
+                    !event.ctrlKey &&
+                    !event.metaKey
+                  ) {
+                    setDetailIds([item.id]);
+                    setIsDetailOpen(true);
+                    return;
+                  }
                   toggleRangeOrItem(idx, item, {
                     shiftKey: event.shiftKey,
                     ctrlOrMetaKey: event.ctrlKey || event.metaKey,
-                  })
-                }
+                  });
+                }}
                 onCheckboxToggle={(item, shiftKey) =>
                   toggleRangeOrItem(idx, item, {
                     shiftKey,
@@ -552,7 +604,11 @@ function ExtratoContent() {
                     fromCheckbox: true,
                   })
                 }
-                onDelete={(item) => void deleteTransaction(item.id)}
+                onDelete={(item) =>
+                  void deleteTransaction(item.id).then(() =>
+                    toast.success("Movimentação excluída")
+                  )
+                }
               />
             ))}
           </AnimatePresence>
@@ -570,21 +626,35 @@ function ExtratoContent() {
               transition={editorialSpring}
               className="pointer-events-auto mx-auto w-full max-w-2xl rounded-3xl border border-accent-soft bg-primary p-3.5 text-white shadow-editorial-lg"
             >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-col">
-                  <span className="text-xs font-medium text-accent-soft">
-                    {selectedIds.size} item(ns) selecionado(s)
-                  </span>
-                  <span className="font-display text-base font-bold tabular-nums">
-                    Total: {formatCents(selectedTotalCents)}
-                  </span>
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-col">
+                    <span className="text-xs font-medium text-accent-soft">
+                      {selectedIds.size} item(ns) selecionado(s)
+                    </span>
+                    <span className="font-display text-base font-bold tabular-nums">
+                      Total: {formatCents(selectedTotalCents)}
+                    </span>
+                  </div>
+
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="sm:hidden text-white hover:bg-white/10 hover:text-white"
+                    onClick={() => {
+                      setSelectedIds(new Set());
+                      setAnchorIndex(null);
+                    }}
+                  >
+                    Limpar
+                  </Button>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="text-white hover:bg-white/10 hover:text-white"
+                    className="hidden sm:inline-flex text-white hover:bg-white/10 hover:text-white"
                     onClick={() => {
                       setSelectedIds(new Set());
                       setAnchorIndex(null);
@@ -594,14 +664,36 @@ function ExtratoContent() {
                   </Button>
                   <Button
                     size="sm"
+                    variant="secondary"
+                    className="flex-1 sm:flex-initial"
+                    onClick={() => {
+                      setDetailIds(selectedTransactions.map((tx) => tx.id));
+                      setIsDetailOpen(true);
+                    }}
+                  >
+                    <Eye size={15} weight="bold" />
+                    Ver detalhes
+                  </Button>
+                  <Button
+                    size="sm"
                     variant="sage"
+                    className="flex-1 sm:flex-initial"
                     disabled={selectedPendingIds.length === 0 || isSettling}
                     onClick={() => void handleSettleIds(selectedPendingIds)}
                   >
                     <CheckCircle size={15} weight="bold" />
-                    {selectedPendingIds.length > 0
-                      ? `Pagar selecionadas (${selectedPendingIds.length})`
-                      : "Nenhuma pendente"}
+                    {selectedPendingIds.length > 0 ? (
+                      <>
+                        <span className="sm:hidden">
+                          Pagar ({selectedPendingIds.length})
+                        </span>
+                        <span className="hidden sm:inline">
+                          Pagar selecionadas ({selectedPendingIds.length})
+                        </span>
+                      </>
+                    ) : (
+                      "Nenhuma pendente"
+                    )}
                   </Button>
                 </div>
               </div>
@@ -609,6 +701,38 @@ function ExtratoContent() {
           </div>
         )}
       </AnimatePresence>
+
+      <NewTransactionDialog
+        open={Boolean(editingTransaction)}
+        onOpenChange={(open) => {
+          if (!open) setEditingTransaction(null);
+        }}
+        transaction={editingTransaction}
+        sessionKey={editSessionKey}
+      />
+
+      <TransactionDetailDrawer
+        open={isDetailOpen}
+        onOpenChange={(open) => {
+          setIsDetailOpen(open);
+          if (!open) setDetailIds([]);
+        }}
+        transactions={detailTransactions}
+        envelopesById={envelopesById}
+        thirdPartiesById={thirdPartiesById}
+        banksById={banksById}
+        onEdit={(item) => {
+          setEditingTransaction(item);
+          setEditSessionKey((k) => k + 1);
+        }}
+        onDelete={(item) =>
+          deleteTransaction(item.id).then(() => {
+            toast.success("Movimentação excluída");
+          })
+        }
+        onSettle={handleSettleIds}
+        isSettling={isSettling}
+      />
     </div>
   );
 }

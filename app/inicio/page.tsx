@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { toast } from "sonner";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -19,6 +20,8 @@ import {
 import { DistributeDialog } from "@/components/envelopes/distribute-dialog";
 import { SegmentedBar } from "@/components/envelopes/segmented-bar";
 import { useAppShell } from "@/components/layout/app-shell";
+import { NewTransactionDialog } from "@/components/transactions/new-transaction-dialog";
+import { TransactionDetailDrawer } from "@/components/transactions/transaction-detail-drawer";
 import { TransactionRow } from "@/components/transactions/transaction-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,28 +33,44 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useBefinData } from "@/hooks/use-befin-data";
-import { deleteTransaction } from "@/lib/db";
+import { deleteTransaction, settleTransactionsInDb } from "@/lib/db";
 import { getEnvelopeColorStyle, getEnvelopeIcon } from "@/lib/envelope-styles";
 import { formatCents } from "@/lib/money";
 import { staggerContainer, staggerItem } from "@/lib/motion";
 
 export default function InicioPage() {
   const { openNewTransaction, openSettings } = useAppShell();
-  const { isLoading, envelopes, thirdParties, transactions, snapshot } =
+  const { isLoading, banks, envelopes, thirdParties, transactions, snapshot } =
     useBefinData();
 
   const [isDistributeOpen, setIsDistributeOpen] = React.useState(false);
   const [distributeSessionKey, setDistributeSessionKey] = React.useState(0);
+  const [editingTransaction, setEditingTransaction] = React.useState<
+    import("@/lib/ledger").TransactionRecord | null
+  >(null);
+  const [editSessionKey, setEditSessionKey] = React.useState(0);
+  const [detailTxId, setDetailTxId] = React.useState<string | null>(null);
 
   const envelopesById = React.useMemo(
     () => Object.fromEntries(envelopes.map((env) => [env.id, env])),
     [envelopes]
   );
 
+  const banksById = React.useMemo(
+    () => Object.fromEntries(banks.map((b) => [b.id, b])),
+    [banks]
+  );
+
   const thirdPartiesById = React.useMemo(
     () => Object.fromEntries(thirdParties.map((tp) => [tp.id, tp])),
     [thirdParties]
   );
+
+  const detailTransactions = React.useMemo(() => {
+    if (!detailTxId) return [];
+    const found = transactions.find((tx) => tx.id === detailTxId);
+    return found ? [found] : [];
+  }, [detailTxId, transactions]);
 
   const openCreditCount = React.useMemo(
     () =>
@@ -345,7 +364,7 @@ export default function InicioPage() {
                         </span>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <h3 className="truncate font-display text-base font-bold leading-snug text-primary">
+                            <h3 className="line-clamp-2 font-display text-base font-bold leading-snug text-primary">
                               {env.name}
                             </h3>
                           </div>
@@ -502,7 +521,17 @@ export default function InicioPage() {
                   transaction={tx}
                   envelopesById={envelopesById}
                   thirdPartiesById={thirdPartiesById}
-                  onDelete={(item) => void deleteTransaction(item.id)}
+                  banksById={banksById}
+                  onRowClick={(item) => setDetailTxId(item.id)}
+                  onEdit={(item) => {
+                    setEditingTransaction(item);
+                    setEditSessionKey((k) => k + 1);
+                  }}
+                  onDelete={(item) =>
+                    void deleteTransaction(item.id).then(() =>
+                      toast.success("Movimentação excluída")
+                    )
+                  }
                 />
               ))}
             </AnimatePresence>
@@ -511,6 +540,15 @@ export default function InicioPage() {
       </motion.section>
       </div>
 
+      <NewTransactionDialog
+        open={Boolean(editingTransaction)}
+        onOpenChange={(open) => {
+          if (!open) setEditingTransaction(null);
+        }}
+        transaction={editingTransaction}
+        sessionKey={editSessionKey}
+      />
+
       <DistributeDialog
         open={isDistributeOpen}
         onOpenChange={setIsDistributeOpen}
@@ -518,6 +556,31 @@ export default function InicioPage() {
         envelopes={envelopes}
         envelopeBalances={snapshot.envelopeBalances}
         sessionKey={distributeSessionKey}
+      />
+
+      <TransactionDetailDrawer
+        open={Boolean(detailTxId)}
+        onOpenChange={(open) => {
+          if (!open) setDetailTxId(null);
+        }}
+        transactions={detailTransactions}
+        envelopesById={envelopesById}
+        thirdPartiesById={thirdPartiesById}
+        banksById={banksById}
+        onEdit={(item) => {
+          setEditingTransaction(item);
+          setEditSessionKey((k) => k + 1);
+        }}
+        onDelete={(item) =>
+          deleteTransaction(item.id).then(() => {
+            toast.success("Movimentação excluída");
+          })
+        }
+        onSettle={(ids) =>
+          settleTransactionsInDb(ids).then(() => {
+            toast.success("Lançamento quitado");
+          })
+        }
       />
     </motion.div>
   );
