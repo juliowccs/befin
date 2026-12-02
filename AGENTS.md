@@ -8,6 +8,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+## 0. Diretrizes Globais (AGY)
+
+- **Consulta Constante ao `AGENTS.md` Global:** Antes e durante qualquer tarefa (planejamento, implementação, refatoração, revisão ou comunicação), consulte e siga constantemente as diretrizes definidas no `AGENTS.md` global do AGY (regras globais do usuário), incluindo alinhamento prévio, execução enxuta (`ponytail`), estilo de comunicação (`caveman`) e uso das skills por domínio.
+
 ## 1. Visão Geral & Stack
 
 - **Produto:** Befin (`befin` em caixa baixa na marca) — app mobile-first (PWA) de _envelope budgeting_ para dividir dinheiro concentrado em "Caixinhas Turbo" de 2 a 3 bancos e realizar conciliação bancária periódica.
@@ -47,6 +51,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 ## 4. Diretrizes de UI/UX & Design System ("Warm Editorial")
 
 DESIGN_GUIDELINES.md
+
+- **Botões com `cursor-pointer`:** Todos os botões e elementos clicáveis (incluindo botões customizados como ícones de ação) devem ter `cursor-pointer`.
 ---
 
 5. **Compras de Terceiros (`third_party_id != null`):**
