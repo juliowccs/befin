@@ -33,7 +33,8 @@ import type {
   ThirdPartyRecord,
   TransactionRecord,
 } from "@/lib/ledger";
-import { cn, getUuidV7Timestamp } from "@/lib/utils";
+import { resolveTransactionCreatedAt } from "@/lib/transaction-audit";
+import { cn } from "@/lib/utils";
 
 export interface TransactionDetailDrawerProps {
   open: boolean;
@@ -200,8 +201,10 @@ export function TransactionDetailDrawer({
       : undefined;
     const bank = tx.bank_id ? banksById[tx.bank_id] : undefined;
 
-    const createdAtMs = getUuidV7Timestamp(tx.id) ?? tx.updated_at;
-    const wasUpdatedLater = Math.abs(tx.updated_at - createdAtMs) > 60_000;
+    const createdAtMs = resolveTransactionCreatedAt(tx);
+    const editHistory = Array.isArray(tx.edit_history) ? tx.edit_history : [];
+    const wasUpdatedLater =
+      editHistory.length === 0 && Math.abs(tx.updated_at - createdAtMs) > 60_000;
 
     let originDestLabel = "Origem / Destino";
     let originDestValue = "Saldo Livre";
@@ -292,15 +295,26 @@ export function TransactionDetailDrawer({
             <div className="rounded-2xl border border-border-subtle bg-surface p-3">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
                 <Clock size={13} weight="bold" />
-                Registrado em
+                Criado em
               </span>
               <p className="mt-1 text-sm font-semibold text-primary tabular-nums">
                 {formatDateTimeBr(createdAtMs)}
               </p>
-              {wasUpdatedLater && (
-                <p className="mt-0.5 text-[11px] text-text-secondary tabular-nums">
-                  Atualizado em {formatDateTimeBr(tx.updated_at)}
-                </p>
+              {editHistory.length > 0 ? (
+                <ul className="mt-1.5 space-y-1 border-t border-border-subtle pt-1.5 text-[11px] text-text-secondary tabular-nums">
+                  {editHistory.map((entry, idx) => (
+                    <li key={`${entry.edited_at}-${idx}`}>
+                      Editado em {formatDateTimeBr(entry.edited_at)}
+                      {entry.summary ? ` — ${entry.summary}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                wasUpdatedLater && (
+                  <p className="mt-0.5 text-[11px] text-text-secondary tabular-nums">
+                    Atualizado em {formatDateTimeBr(tx.updated_at)}
+                  </p>
+                )
               )}
             </div>
 

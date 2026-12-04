@@ -25,6 +25,7 @@ import type {
   ThirdPartyRecord,
   TransactionRecord,
 } from "@/lib/ledger";
+import { resolveTransactionCreatedAt } from "@/lib/transaction-audit";
 import { editorialSpring, fastTransition } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
@@ -48,6 +49,16 @@ function formatDateBr(isoDate: string): string {
   const parts = isoDate.split("-");
   if (parts.length !== 3) return isoDate;
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+function formatShortDateTime(timestampMs: number): string {
+  const d = new Date(timestampMs);
+  if (Number.isNaN(d.getTime())) return "—";
+  const day = String(d.getDate()).padStart(2, "0");
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const hours = String(d.getHours()).padStart(2, "0");
+  const minutes = String(d.getMinutes()).padStart(2, "0");
+  return `${day}/${month} às ${hours}:${minutes}`;
 }
 
 export const TransactionRow = React.forwardRef<
@@ -122,6 +133,12 @@ export const TransactionRow = React.forwardRef<
         : "bg-amber-bg/70 text-amber-text";
 
   const amountPrefix = isIncome ? "+" : isTransfer ? "" : "-";
+  const createdAtMs = resolveTransactionCreatedAt(transaction);
+  const editHistory = Array.isArray(transaction.edit_history)
+    ? transaction.edit_history
+    : [];
+  const lastEdit =
+    editHistory.length > 0 ? editHistory[editHistory.length - 1] : null;
 
   return (
     <motion.div
@@ -237,6 +254,17 @@ export const TransactionRow = React.forwardRef<
               <Badge variant="sage">Reembolsado</Badge>
             )}
           </div>
+
+          <p className="mt-1 text-[11px] text-text-secondary/80 tabular-nums">
+            Criado em {formatShortDateTime(createdAtMs)}
+            {lastEdit && (
+              <span>
+                {" "}
+                • Editado {editHistory.length}x (última{" "}
+                {formatShortDateTime(lastEdit.edited_at)})
+              </span>
+            )}
+          </p>
         </div>
       </div>
 

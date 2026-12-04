@@ -6,6 +6,7 @@ import type {
   EnvelopeRecord,
   ReconciliationRecord,
   ThirdPartyRecord,
+  TransactionEditEntry,
   TransactionRecord,
 } from "./ledger";
 import type { ValidatedSyncPayload } from "./schemas/sync";
@@ -60,6 +61,7 @@ export interface RemoteThirdPartyRow extends ThirdPartyRecord {
 
 export interface RemoteTransactionRow extends TransactionRecord {
   user_id?: string;
+  edit_history_json?: string | null;
 }
 
 export interface RemoteReconciliationRow
@@ -269,6 +271,13 @@ export async function collectLocalChanges(
       installment_group_id: row.installment_group_id ?? null,
       installment_number: row.installment_number ?? null,
       installment_total: row.installment_total ?? null,
+      created_at: row.created_at ?? null,
+      edit_history: Array.isArray(row.edit_history)
+        ? row.edit_history.slice(-20).map((entry) => ({
+            edited_at: Math.trunc(entry.edited_at),
+            ...(entry.summary ? { summary: entry.summary.slice(0, 160) } : {}),
+          }))
+        : null,
       updated_at: Math.trunc(row.updated_at),
       deleted_at: row.deleted_at ?? null,
     }));
@@ -431,25 +440,40 @@ export async function applyRemoteChangesToDb(
     const txRes = await upsertLwwBatch(
       database.transactions,
       remoteChanges.transactions,
-      (row): TransactionRecord => ({
-        id: row.id,
-        type: row.type,
-        amount_cents: Math.trunc(row.amount_cents),
-        description: row.description,
-        date: row.date,
-        payment_method: row.payment_method,
-        status: row.status,
-        from_envelope_id: row.from_envelope_id ?? null,
-        to_envelope_id: row.to_envelope_id ?? null,
-        third_party_id: row.third_party_id ?? null,
-        bank_id: row.bank_id ?? null,
-        to_bank_id: row.to_bank_id ?? null,
-        installment_group_id: row.installment_group_id ?? null,
-        installment_number: row.installment_number ?? null,
-        installment_total: row.installment_total ?? null,
-        updated_at: row.updated_at,
-        deleted_at: row.deleted_at ?? null,
-      }),
+      (row): TransactionRecord => {
+        let parsedHistory: TransactionEditEntry[] | null = null;
+        if (Array.isArray(row.edit_history)) {
+          parsedHistory = row.edit_history;
+        } else if (typeof row.edit_history_json === "string") {
+          try {
+            const raw = JSON.parse(row.edit_history_json);
+            if (Array.isArray(raw)) parsedHistory = raw;
+          } catch {
+            parsedHistory = null;
+          }
+        }
+        return {
+          id: row.id,
+          type: row.type,
+          amount_cents: Math.trunc(row.amount_cents),
+          description: row.description,
+          date: row.date,
+          payment_method: row.payment_method,
+          status: row.status,
+          from_envelope_id: row.from_envelope_id ?? null,
+          to_envelope_id: row.to_envelope_id ?? null,
+          third_party_id: row.third_party_id ?? null,
+          bank_id: row.bank_id ?? null,
+          to_bank_id: row.to_bank_id ?? null,
+          installment_group_id: row.installment_group_id ?? null,
+          installment_number: row.installment_number ?? null,
+          installment_total: row.installment_total ?? null,
+          created_at: row.created_at ?? null,
+          edit_history: parsedHistory,
+          updated_at: row.updated_at,
+          deleted_at: row.deleted_at ?? null,
+        };
+      },
     );
 
     const recRes = await upsertLwwBatch(
