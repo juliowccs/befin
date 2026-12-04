@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
@@ -196,14 +197,17 @@ export default function CaixinhasPage() {
                   <Card className="t-interactive-card flex h-full flex-col">
                 <CardContent className="flex flex-1 flex-col justify-between gap-4 p-5 sm:p-5">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3 min-w-0">
+                    <Link
+                      href={`/caixinhas/${env.id}`}
+                      className="flex items-start gap-3 min-w-0 flex-1 cursor-pointer group"
+                    >
                       <span
                         className={`inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${style.bgClass} ${style.textClass}`}
                       >
                         <IconComp size={24} weight="duotone" />
                       </span>
                       <div className="min-w-0">
-                        <h2 className="line-clamp-2 font-display text-lg font-bold leading-snug text-primary">
+                        <h2 className="line-clamp-2 font-display text-lg font-bold leading-snug text-primary group-hover:underline">
                           {env.name}
                         </h2>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -219,7 +223,7 @@ export default function CaixinhasPage() {
                           </span>
                         </div>
                       </div>
-                    </div>
+                    </Link>
 
                     <div className="flex items-center gap-1 shrink-0">
                       <Button

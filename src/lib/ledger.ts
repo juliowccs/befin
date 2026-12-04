@@ -342,3 +342,38 @@ export function settleTransactions(
     };
   });
 }
+
+export interface EnvelopeTransactionsFilter {
+  month?: string; // "YYYY-MM" or "ALL"
+  type?: TransactionType | "ALL";
+}
+
+/**
+ * Filters and sorts active transactions involving a specific envelope.
+ */
+export function filterEnvelopeTransactions(
+  transactions: TransactionRecord[],
+  envelopeId: string,
+  filter: EnvelopeTransactionsFilter = {}
+): TransactionRecord[] {
+  const { month = "ALL", type = "ALL" } = filter;
+
+  return transactions
+    .filter((tx) => {
+      if (!isActive(tx)) return false;
+      if (tx.from_envelope_id !== envelopeId && tx.to_envelope_id !== envelopeId) {
+        return false;
+      }
+      if (month !== "ALL" && !tx.date.startsWith(month)) {
+        return false;
+      }
+      if (type !== "ALL" && tx.type !== type) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (b.date !== a.date) return b.date.localeCompare(a.date);
+      return b.updated_at - a.updated_at;
+    });
+}
