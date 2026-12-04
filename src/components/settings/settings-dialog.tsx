@@ -19,6 +19,7 @@ import {
   Plus,
   SignOut,
   Trash,
+  UploadSimple,
   UserCircle,
   Users,
   WhatsappLogo,
@@ -46,9 +47,17 @@ import {
   deleteBank,
   deleteThirdParty,
   resetDemoData,
+  todayIsoDate,
   updateBank,
   updateThirdParty,
 } from "@/lib/db";
+import {
+  type BackupImportMode,
+  exportFullBackup,
+  type FullBackupPayload,
+  importFullBackup,
+  parseFullBackup,
+} from "@/lib/backup";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import {
@@ -164,6 +173,75 @@ export function SettingsDialog({
   });
 
   const [confirmClear, setConfirmClear] = React.useState(false);
+  const backupFileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [pendingBackup, setPendingBackup] =
+    React.useState<FullBackupPayload | null>(null);
+  const [backupError, setBackupError] = React.useState<string | null>(null);
+  const [isBackupBusy, setIsBackupBusy] = React.useState(false);
+
+  const handleExportFullBackup = async () => {
+    setBackupError(null);
+    setIsBackupBusy(true);
+    try {
+      const payload = await exportFullBackup(db);
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: "application/json;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `befin-backup-${todayIsoDate()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("Backup completo exportado!");
+    } catch {
+      setBackupError("Não foi possível gerar o backup completo.");
+    } finally {
+      setIsBackupBusy(false);
+    }
+  };
+
+  const handleSelectBackupFile = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    setBackupError(null);
+    try {
+      const text = await file.text();
+      const parsed = parseFullBackup(text);
+      if (!parsed.success) {
+        setPendingBackup(null);
+        setBackupError(parsed.error);
+        return;
+      }
+      setPendingBackup(parsed.backup);
+    } catch {
+      setPendingBackup(null);
+      setBackupError("Erro ao ler o arquivo selecionado.");
+    }
+  };
+
+  const handleConfirmImportBackup = async (mode: BackupImportMode) => {
+    if (!pendingBackup) return;
+    setBackupError(null);
+    setIsBackupBusy(true);
+    try {
+      const { importedCount } = await importFullBackup(db, pendingBackup, mode);
+      setPendingBackup(null);
+      toast.success(
+        mode === "REPLACE"
+          ? `Backup restaurado (${importedCount} registro(s))`
+          : `Backup mesclado (${importedCount} registro(s) aplicados)`,
+      );
+    } catch {
+      setBackupError("Não foi possível importar o backup agora.");
+    } finally {
+      setIsBackupBusy(false);
+    }
+  };
 
   const alertsConfig = React.useSyncExternalStore(
     subscribeLocalAlertsConfig,
@@ -1069,6 +1147,106 @@ export function SettingsDialog({
                 )}
               </div>
             </div>
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface p-4">
+            <div className="flex items-start gap-2.5">
+              <Database size={20} weight="duotone" className="shrink-0 text-primary" />
+              <div>
+                <p className="text-sm font-semibold text-primary">
+                  Backup completo (Exportar &amp; Importar)
+                </p>
+                <p className="text-xs text-text-secondary">
+                  Salve um snapshot completo do seu ledger local ou restaure um arquivo `.json`.
+                </p>
+              </div>
+            </div>
+
+            <input
+              ref={backupFileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={(e) => void handleSelectBackupFile(e)}
+              className="hidden"
+              aria-label="Selecionar arquivo de backup JSON"
+            />
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isBackupBusy}
+                onClick={() => void handleExportFullBackup()}
+              >
+                <DownloadSimple size={15} weight="bold" />
+                Exportar backup completo (.json)
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={isBackupBusy}
+                onClick={() => backupFileInputRef.current?.click()}
+              >
+                <UploadSimple size={15} weight="bold" />
+                Importar backup (.json)
+              </Button>
+            </div>
+
+            {backupError && (
+              <p
+                role="alert"
+                className="rounded-2xl bg-coral-bg/70 px-3 py-2 text-xs font-medium text-coral-text"
+              >
+                {backupError}
+              </p>
+            )}
+
+            {pendingBackup && (
+              <div className="flex flex-col gap-2.5 rounded-2xl border border-accent-soft bg-surface-lavender/60 p-3 text-xs">
+                <p className="font-semibold text-primary">
+                  Confirmar importação do backup ({pendingBackup.exported_at.slice(0, 10)})
+                </p>
+                <p className="text-text-secondary tabular-nums">
+                  {pendingBackup.data.banks.length} banco(s) •{" "}
+                  {pendingBackup.data.envelopes.length} caixinha(s) •{" "}
+                  {pendingBackup.data.third_parties.length} terceiro(s) •{" "}
+                  {pendingBackup.data.transactions.length} movimentação(ões) •{" "}
+                  {pendingBackup.data.reconciliations.length} conciliação(ões) •{" "}
+                  {pendingBackup.data.distribution_templates.length} template(s)
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="default"
+                    disabled={isBackupBusy}
+                    onClick={() => void handleConfirmImportBackup("MERGE")}
+                  >
+                    Mesclar (Last-Write-Wins)
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="coral"
+                    disabled={isBackupBusy}
+                    onClick={() => void handleConfirmImportBackup("REPLACE")}
+                  >
+                    Substituir tudo
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={isBackupBusy}
+                    onClick={() => setPendingBackup(null)}
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="rounded-2xl bg-surface-lavender p-4 text-sm text-primary">
