@@ -43,7 +43,16 @@ import {
   updateBank,
 } from "@/lib/db";
 import { calculateReconciliation } from "@/lib/ledger";
-import { formatCents, formatCentsDecimal, parseCentsInput } from "@/lib/money";
+import {
+  formatCents,
+  formatCentsDecimal,
+  maskCurrencyInput,
+  parseCentsInput,
+} from "@/lib/money";
+import {
+  calculatePendingYieldToSend,
+  computeYieldHistory,
+} from "@/lib/yield-history";
 import { editorialSpring, fastTransition } from "@/lib/motion";
 import {
   type ReconciliationFormValues,
@@ -67,6 +76,30 @@ export default function ConciliarPage() {
     null
   );
   const [detailTxId, setDetailTxId] = React.useState<string | null>(null);
+  const [accumulatedBankYieldInput, setAccumulatedBankYieldInput] =
+    React.useState("");
+
+  const yieldHistory = React.useMemo(
+    () => computeYieldHistory(reconciliations, transactions, envelopes),
+    [reconciliations, transactions, envelopes],
+  );
+
+  const accumulatedBankYieldCents = React.useMemo(
+    () => Math.max(0, parseCentsInput(accumulatedBankYieldInput)),
+    [accumulatedBankYieldInput],
+  );
+
+  const pendingYieldDiffCents = React.useMemo(() => {
+    if (!accumulatedBankYieldInput.trim()) return null;
+    return calculatePendingYieldToSend(
+      accumulatedBankYieldCents,
+      yieldHistory.totalSentCents,
+    );
+  }, [
+    accumulatedBankYieldInput,
+    accumulatedBankYieldCents,
+    yieldHistory.totalSentCents,
+  ]);
 
   const {
     register,
@@ -671,6 +704,100 @@ export default function ConciliarPage() {
 
         </div>
       </div>
+
+      {/* Yield History & Accumulated Comparator */}
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle as="h2" className="flex items-center gap-2 text-lg">
+                <Sparkle size={18} weight="duotone" className="text-sage-text" />
+                Histórico de Rendimentos
+              </CardTitle>
+              <CardDescription>
+                Rastreie os envios feitos para a Reserva e compare com o acumulado exibido nos bancos.
+              </CardDescription>
+            </div>
+            <Badge variant="sage" className="tabular-nums">
+              Enviado: {formatPrivateCents(yieldHistory.totalSentCents)}
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl border border-border-subtle bg-canvas p-3.5">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="yield-accumulated-compare">
+                Rendimento acumulado nos bancos (R$)
+              </Label>
+              <Input
+                id="yield-accumulated-compare"
+                inputMode="decimal"
+                placeholder="0,00"
+                value={accumulatedBankYieldInput}
+                onChange={(e) =>
+                  setAccumulatedBankYieldInput(maskCurrencyInput(e.target.value))
+                }
+                className="tabular-nums font-semibold"
+              />
+            </div>
+            <div className="flex flex-col justify-center gap-1 text-xs">
+              <span className="text-text-secondary">
+                Último envio:{" "}
+                <strong className="text-primary tabular-nums">
+                  {yieldHistory.lastSentDate
+                    ? yieldHistory.lastSentDate.split("-").reverse().join("/")
+                    : "Nenhum envio ainda"}
+                </strong>
+              </span>
+              {pendingYieldDiffCents !== null && (
+                <span
+                  className={`font-semibold tabular-nums ${
+                    pendingYieldDiffCents > 0
+                      ? "text-sage-text"
+                      : pendingYieldDiffCents === 0
+                        ? "text-primary"
+                        : "text-amber-text"
+                  }`}
+                >
+                  {pendingYieldDiffCents > 0
+                    ? `Falta enviar: ${formatPrivateCents(pendingYieldDiffCents)}`
+                    : pendingYieldDiffCents === 0
+                      ? "Rendimento 100% conciliado!"
+                      : `Enviado ${formatPrivateCents(Math.abs(pendingYieldDiffCents))} além do informado`}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {yieldHistory.entries.length === 0 ? (
+            <p className="py-2 text-center text-xs text-text-secondary">
+              Quando você enviar sobras de rendimento na conciliação, o histórico aparecerá aqui.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {yieldHistory.entries.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-surface px-3.5 py-2.5 text-xs"
+                >
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <span className="truncate font-semibold text-primary">
+                      {entry.description}
+                    </span>
+                    <span className="text-text-secondary tabular-nums">
+                      {entry.date.split("-").reverse().join("/")} • {entry.envelopeName}
+                    </span>
+                  </div>
+                  <Badge variant="sage" className="tabular-nums shrink-0">
+                    {isPrivate ? "" : "+"}
+                    {formatPrivateCents(entry.amountCents)}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Reconciliation History */}
       {reconciliations.length > 0 && (
