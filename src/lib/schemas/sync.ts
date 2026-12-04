@@ -64,6 +64,9 @@ export const transactionSyncRecordSchema = z.object({
   third_party_id: nullableIdSchema,
   bank_id: nullableIdSchema,
   to_bank_id: nullableIdSchema,
+  installment_group_id: nullableIdSchema,
+  installment_number: z.number().int().min(1).max(120).nullable().optional(),
+  installment_total: z.number().int().min(1).max(120).nullable().optional(),
   updated_at: timestampSchema,
   deleted_at: nullableTimestampSchema,
 });

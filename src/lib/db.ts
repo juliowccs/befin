@@ -236,6 +236,9 @@ export async function addTransaction(
   const record: TransactionRecord = {
     ...input,
     to_bank_id: input.to_bank_id ?? null,
+    installment_group_id: input.installment_group_id ?? null,
+    installment_number: input.installment_number ?? null,
+    installment_total: input.installment_total ?? null,
     id: generateId(),
     amount_cents: Math.trunc(input.amount_cents),
     description: input.description.trim(),
@@ -255,6 +258,9 @@ export async function addTransactionsBulk(
   const records: TransactionRecord[] = inputs.map((input, idx) => ({
     ...input,
     to_bank_id: input.to_bank_id ?? null,
+    installment_group_id: input.installment_group_id ?? null,
+    installment_number: input.installment_number ?? null,
+    installment_total: input.installment_total ?? null,
     id: generateId(),
     amount_cents: Math.trunc(input.amount_cents),
     description: input.description.trim(),

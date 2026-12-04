@@ -55,6 +55,9 @@ export interface TransactionRecord {
   third_party_id: string | null;
   bank_id: string | null;
   to_bank_id?: string | null;
+  installment_group_id?: string | null;
+  installment_number?: number | null;
+  installment_total?: number | null;
   updated_at: number;
   deleted_at?: number | null;
 }
