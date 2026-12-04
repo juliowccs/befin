@@ -10,8 +10,10 @@ import type {
 import { syncPayloadSchema } from "@/lib/schemas/sync";
 import {
   applyRemoteChangesToDb,
+  buildNextSyncHistory,
   collectLocalChanges,
   type SyncDatabaseLike,
+  type SyncHistoryEntry,
   type SyncTableLike,
 } from "@/lib/sync";
 
@@ -425,5 +427,20 @@ describe("Sync Engine: applyRemoteChangesToDb (Last-Write-Wins)", () => {
 
     const saved = await targetDb.distribution_templates?.get("tpl-1");
     expect(saved?.items).toEqual([{ envelope_id: "env-1", value: 50 }]);
+  });
+
+  it("caps recent sync history to last 10 entries in newest-first order", () => {
+    let history: SyncHistoryEntry[] = [];
+    for (let i = 1; i <= 12; i++) {
+      history = buildNextSyncHistory(history, {
+        timestamp: 1000 * i,
+        status: i % 5 === 0 ? "error" : "success",
+        pushedCount: i,
+        pulledCount: i * 2,
+      });
+    }
+    expect(history).toHaveLength(10);
+    expect(history[0].timestamp).toBe(12000);
+    expect(history[9].timestamp).toBe(3000);
   });
 });

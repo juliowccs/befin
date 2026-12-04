@@ -97,6 +97,7 @@ export function SettingsDialog({
     status: syncStatus,
     lastSyncedAt,
     error: syncError,
+    history: syncHistory,
     syncNow,
   } = useSync();
   const [activeTab, setActiveTab] = React.useState<SettingsTab>(defaultTab);
@@ -768,18 +769,28 @@ export function SettingsDialog({
               </div>
               <Badge
                 variant={
-                  session?.user
-                    ? syncStatus === "offline"
-                      ? "outline"
-                      : "sage"
-                    : "outline"
+                  !session?.user
+                    ? "outline"
+                    : syncStatus === "synced"
+                      ? "sage"
+                      : syncStatus === "error"
+                        ? "coral"
+                        : syncStatus === "syncing"
+                          ? "lavender"
+                          : "outline"
                 }
               >
-                {session?.user
-                  ? syncStatus === "offline"
-                    ? "Offline"
-                    : "Conectado"
-                  : "Convidado"}
+                {!session?.user
+                  ? "Convidado"
+                  : syncStatus === "syncing"
+                    ? "Sincronizando..."
+                    : syncStatus === "synced"
+                      ? "Sincronizado"
+                      : syncStatus === "offline"
+                        ? "Offline"
+                        : syncStatus === "error"
+                          ? "Erro"
+                          : "Conectado"}
               </Badge>
             </div>
 
@@ -883,6 +894,57 @@ export function SettingsDialog({
                     Sair da conta
                   </Button>
                 </div>
+
+                {syncHistory.length > 0 && (
+                  <div className="mt-1 flex flex-col gap-1.5 rounded-2xl border border-border-subtle bg-canvas p-3">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+                      Histórico recente de sincronizações
+                    </span>
+                    <ul className="flex flex-col gap-1.5">
+                      {syncHistory.slice(0, 6).map((entry, idx) => {
+                        const formatted = new Intl.DateTimeFormat("pt-BR", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        }).format(new Date(entry.timestamp));
+
+                        return (
+                          <li
+                            key={`${entry.timestamp}-${idx}`}
+                            className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Badge
+                                variant={
+                                  entry.status === "success"
+                                    ? "sage"
+                                    : entry.status === "error"
+                                      ? "coral"
+                                      : "outline"
+                                }
+                              >
+                                {entry.status === "success"
+                                  ? "OK"
+                                  : entry.status === "error"
+                                    ? "Erro"
+                                    : "Offline"}
+                              </Badge>
+                              <span className="tabular-nums text-text-secondary">
+                                {formatted}
+                              </span>
+                            </div>
+                            <span className="truncate text-[11px] text-text-secondary tabular-nums">
+                              {entry.status === "success"
+                                ? `↑ ${entry.pushedCount} enviados • ↓ ${entry.pulledCount} recebidos`
+                                : entry.error || "Sem conexão"}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="flex flex-wrap gap-2">
