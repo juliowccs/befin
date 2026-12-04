@@ -23,6 +23,7 @@ import {
   CreditCard,
   Percent,
   Receipt,
+  Sparkle,
 } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -46,6 +47,7 @@ import { type AnalyticsPeriod, computeAnalytics } from "@/lib/analytics";
 import { todayIsoDate } from "@/lib/db";
 import { groupFutureInstallmentsByMonth } from "@/lib/installments";
 import { formatCents } from "@/lib/money";
+import { computeYieldHistory } from "@/lib/yield-history";
 import { staggerContainer, staggerItem } from "@/lib/motion";
 
 const PERIOD_OPTIONS: Array<{ value: AnalyticsPeriod; label: string }> = [
@@ -110,7 +112,7 @@ function formatBrlFromNumber(value: number): string {
 const emptySubscribe = () => () => {};
 
 export default function RelatoriosPage() {
-  const { isLoading, envelopes, transactions } = useBefinData();
+  const { isLoading, envelopes, transactions, reconciliations } = useBefinData();
   const { isPrivate, formatPrivateCents } = usePrivacyMode();
   const [period, setPeriod] = React.useState<AnalyticsPeriod>("6M");
   const todayIso = React.useSyncExternalStore(
@@ -146,6 +148,11 @@ export default function RelatoriosPage() {
     () =>
       futureInstallmentGroups.reduce((sum, g) => sum + g.totalCents, 0),
     [futureInstallmentGroups],
+  );
+
+  const yieldHistory = React.useMemo(
+    () => computeYieldHistory(reconciliations, transactions, envelopes),
+    [reconciliations, transactions, envelopes],
   );
 
   const monthlyData = React.useMemo(
@@ -801,6 +808,57 @@ export default function RelatoriosPage() {
                         );
                       })}
                     </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </motion.section>
+
+      {/* Histórico de Rendimentos */}
+      <motion.section variants={staggerItem}>
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle as="h2" className="flex items-center gap-2 text-lg">
+                  <Sparkle size={18} weight="duotone" className="text-sage-text" />
+                  Histórico de Rendimentos
+                </CardTitle>
+                <CardDescription>
+                  Total acumulado enviado para a Reserva de Emergência via conciliação.
+                </CardDescription>
+              </div>
+              <Badge variant="sage" className="tabular-nums">
+                Acumulado: {formatPrivateCents(yieldHistory.totalSentCents)}
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {yieldHistory.entries.length === 0 ? (
+              <p className="py-4 text-center text-sm text-text-secondary">
+                Nenhum rendimento enviado para a Reserva até o momento.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {yieldHistory.entries.slice(0, 6).map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-primary">
+                        {entry.description}
+                      </p>
+                      <span className="text-text-secondary tabular-nums">
+                        {entry.date.split("-").reverse().join("/")} • {entry.envelopeName}
+                      </span>
+                    </div>
+                    <Badge variant="sage" className="tabular-nums shrink-0">
+                      {isPrivate ? "" : "+"}
+                      {formatPrivateCents(entry.amountCents)}
+                    </Badge>
                   </div>
                 ))}
               </div>
