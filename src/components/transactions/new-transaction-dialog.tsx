@@ -94,8 +94,38 @@ function NewTransactionForm({
   transaction?: TransactionRecord | null;
   onClose: () => void;
 }) {
-  const { envelopes, thirdParties, banks, snapshot } = useBefinData();
+  const { envelopes, thirdParties, banks, transactions, snapshot } = useBefinData();
   const isEditing = Boolean(transaction);
+  const amountInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    if (isEditing) return;
+    const timer = window.setTimeout(() => {
+      amountInputRef.current?.focus();
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [isEditing]);
+
+  const recentEnvelopes = React.useMemo(() => {
+    if (envelopes.length === 0) return [];
+    const byId = new Map(envelopes.map((env) => [env.id, env]));
+    const picked: typeof envelopes = [];
+    const seen = new Set<string>();
+
+    for (const tx of transactions) {
+      const candidateIds = [tx.from_envelope_id, tx.to_envelope_id];
+      for (const envId of candidateIds) {
+        if (!envId || seen.has(envId)) continue;
+        const env = byId.get(envId);
+        if (env) {
+          seen.add(envId);
+          picked.push(env);
+          if (picked.length >= 3) return picked;
+        }
+      }
+    }
+    return picked;
+  }, [envelopes, transactions]);
   const isBankTransferEdit = Boolean(
     transaction &&
       transaction.type === "TRANSFER" &&
@@ -361,6 +391,7 @@ function NewTransactionForm({
           <Label htmlFor="tx-amount">Valor (R$)</Label>
           <div className="relative">
             <Input
+              ref={amountInputRef}
               id="tx-amount"
               inputMode="decimal"
               placeholder="0,00"
@@ -577,8 +608,13 @@ function NewTransactionForm({
               até você confirmar o pagamento.
             </div>
           ) : (
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-2">
               <Label htmlFor="tx-envelope">Qual caixinha abater?</Label>
+              <RecentEnvelopeChips
+                envelopes={recentEnvelopes}
+                selectedId={fromEnvelopeId}
+                onSelect={(id) => setValue("fromEnvelopeId", id)}
+              />
               <Select
                 id="tx-envelope"
                 value={fromEnvelopeId}
@@ -641,8 +677,13 @@ function NewTransactionForm({
       {/* INCOME controls */}
       {txType === "INCOME" && (
         <div className="flex flex-col gap-3 rounded-2xl bg-canvas p-3.5 border border-border-subtle">
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <Label htmlFor="income-target">Onde o valor entra?</Label>
+            <RecentEnvelopeChips
+              envelopes={recentEnvelopes}
+              selectedId={toEnvelopeId}
+              onSelect={(id) => setValue("toEnvelopeId", id)}
+            />
             <Select
               id="income-target"
               value={toEnvelopeId}
@@ -960,5 +1001,52 @@ function NewTransactionForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+function RecentEnvelopeChips({
+  envelopes,
+  selectedId,
+  onSelect,
+}: {
+  envelopes: ReturnType<typeof useBefinData>["envelopes"];
+  selectedId: string;
+  onSelect: (id: string) => void;
+}) {
+  if (envelopes.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="text-[11px] font-medium text-text-secondary">
+        Recentes:
+      </span>
+      {envelopes.map((env) => {
+        const style = getEnvelopeColorStyle(env.color);
+        const IconComp = getEnvelopeIcon(env.icon);
+        const isSelected = selectedId === env.id;
+        return (
+          <button
+            key={env.id}
+            type="button"
+            onClick={() => onSelect(env.id)}
+            className={cn(
+              "inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer",
+              isSelected
+                ? "border-primary bg-primary text-white"
+                : "border-border-subtle bg-surface text-primary hover:bg-surface-lavender",
+            )}
+          >
+            <span
+              className={cn(
+                "inline-flex h-4 w-4 items-center justify-center rounded-full",
+                isSelected ? "bg-white/20 text-white" : `${style.bgClass} ${style.textClass}`,
+              )}
+            >
+              <IconComp size={11} weight="duotone" />
+            </span>
+            <span className="truncate max-w-28">{env.name}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
