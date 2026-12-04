@@ -8,11 +8,13 @@ import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
   CheckCircle,
+  Copy,
   CreditCard,
   Eye,
   Funnel,
   MagnifyingGlass,
   Users,
+  WhatsappLogo,
   X,
 } from "@phosphor-icons/react";
 import { TransactionRow } from "@/components/transactions/transaction-row";
@@ -53,6 +55,10 @@ import type {
   TransactionStatus,
   TransactionType,
 } from "@/lib/ledger";
+import {
+  buildWhatsAppShareUrl,
+  formatThirdPartyBillingMessage,
+} from "@/lib/whatsapp-billing";
 import { editorialSpring } from "@/lib/motion";
 
 function ExtratoSkeleton() {
@@ -156,7 +162,12 @@ function ExtratoContent() {
   const thirdPartyPendingGroups = React.useMemo(() => {
     const groups = new Map<
       string,
-      { name: string; totalCents: number; txIds: string[] }
+      {
+        name: string;
+        totalCents: number;
+        txIds: string[];
+        txs: TransactionRecord[];
+      }
     >();
 
     for (const tx of transactions) {
@@ -170,9 +181,11 @@ function ExtratoContent() {
           name: tp?.name ?? "Terceiro",
           totalCents: 0,
           txIds: [],
+          txs: [],
         };
         current.totalCents += tx.amount_cents;
         current.txIds.push(tx.id);
+        current.txs.push(tx);
         groups.set(tx.third_party_id, current);
       }
     }
@@ -374,29 +387,72 @@ function ExtratoContent() {
                 Nenhum valor pendente de terceiros.
               </span>
             ) : (
-              thirdPartyPendingGroups.map((group) => (
-                <div
-                  key={group.id}
-                  className="flex items-center justify-between gap-2 rounded-2xl bg-surface/80 px-3 py-2"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="truncate text-xs font-semibold text-primary">
-                      {group.name}
-                    </span>
-                    <Badge variant="mauve" className="tabular-nums">
-                      {formatPrivateCents(group.totalCents)}
-                    </Badge>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="mauve"
-                    disabled={isSettling}
-                    onClick={() => void handleSettleIds(group.txIds)}
+              thirdPartyPendingGroups.map((group) => {
+                const handleCopyBilling = async () => {
+                  const message = formatThirdPartyBillingMessage(group.txs);
+                  if (!message) return;
+                  try {
+                    await navigator.clipboard.writeText(message);
+                    toast.success("Cobrança copiada!");
+                  } catch {
+                    toast.error("Não foi possível copiar a cobrança.");
+                  }
+                };
+
+                const handleOpenWhatsApp = () => {
+                  const message = formatThirdPartyBillingMessage(group.txs);
+                  if (!message) return;
+                  window.open(
+                    buildWhatsAppShareUrl(message),
+                    "_blank",
+                    "noopener,noreferrer",
+                  );
+                };
+
+                return (
+                  <div
+                    key={group.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface/80 px-3 py-2"
                   >
-                    Marcar recebido
-                  </Button>
-                </div>
-              ))
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="truncate text-xs font-semibold text-primary">
+                        {group.name}
+                      </span>
+                      <Badge variant="mauve" className="tabular-nums">
+                        {formatPrivateCents(group.totalCents)}
+                      </Badge>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleCopyBilling()}
+                        aria-label={`Copiar cobrança de ${group.name}`}
+                      >
+                        <Copy size={14} weight="bold" />
+                        Copiar cobrança
+                      </Button>
+                      <Button
+                        size="icon-sm"
+                        variant="outline"
+                        onClick={handleOpenWhatsApp}
+                        aria-label={`Enviar cobrança de ${group.name} no WhatsApp`}
+                        title="Abrir no WhatsApp"
+                      >
+                        <WhatsappLogo size={15} weight="duotone" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="mauve"
+                        disabled={isSettling}
+                        onClick={() => void handleSettleIds(group.txIds)}
+                      >
+                        Marcar recebido
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })
             )}
           </CardContent>
         </Card>

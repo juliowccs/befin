@@ -11,6 +11,7 @@ import {
   ArrowsClockwise,
   Bank,
   Check,
+  Copy,
   Database,
   DownloadSimple,
   PencilSimple,
@@ -19,6 +20,7 @@ import {
   Trash,
   UserCircle,
   Users,
+  WhatsappLogo,
 } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -50,6 +52,10 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { formatCentsDecimal, parseCentsInput } from "@/lib/money";
 import {
+  buildWhatsAppShareUrl,
+  formatThirdPartyBillingMessage,
+} from "@/lib/whatsapp-billing";
+import {
   type SetPasswordValues,
   setPasswordSchema,
 } from "@/src/lib/schemas/auth";
@@ -79,7 +85,7 @@ export function SettingsDialog({
   const router = useRouter();
   const { data: session } = useSession();
   const { formatPrivateCents } = usePrivacyMode();
-  const { banks, thirdParties, snapshot } = useBefinData();
+  const { banks, thirdParties, transactions, snapshot } = useBefinData();
   const {
     status: syncStatus,
     lastSyncedAt,
@@ -544,6 +550,15 @@ export function SettingsDialog({
                 const isEditing = editingPersonId === person.id;
                 const receivable =
                   snapshot.receivablesByThirdParty[person.id] ?? 0;
+                const personPendingTxs =
+                  receivable > 0
+                    ? transactions.filter(
+                        (tx) =>
+                          tx.third_party_id === person.id &&
+                          tx.type === "EXPENSE" &&
+                          tx.status === "PENDING",
+                      )
+                    : [];
 
                 return (
                   <div
@@ -610,6 +625,51 @@ export function SettingsDialog({
                           </div>
                         </div>
                         <div className="flex items-center gap-1">
+                          {receivable > 0 && personPendingTxs.length > 0 && (
+                            <>
+                              <Button
+                                size="icon-sm"
+                                variant="ghost"
+                                aria-label={`Copiar cobrança de ${person.name}`}
+                                title="Copiar cobrança"
+                                onClick={async () => {
+                                  const msg =
+                                    formatThirdPartyBillingMessage(
+                                      personPendingTxs,
+                                    );
+                                  if (!msg) return;
+                                  try {
+                                    await navigator.clipboard.writeText(msg);
+                                    toast.success("Cobrança copiada!");
+                                  } catch {
+                                    toast.error("Não foi possível copiar.");
+                                  }
+                                }}
+                              >
+                                <Copy size={16} />
+                              </Button>
+                              <Button
+                                size="icon-sm"
+                                variant="ghost"
+                                aria-label={`Enviar cobrança de ${person.name} no WhatsApp`}
+                                title="Abrir no WhatsApp"
+                                onClick={() => {
+                                  const msg =
+                                    formatThirdPartyBillingMessage(
+                                      personPendingTxs,
+                                    );
+                                  if (!msg) return;
+                                  window.open(
+                                    buildWhatsAppShareUrl(msg),
+                                    "_blank",
+                                    "noopener,noreferrer",
+                                  );
+                                }}
+                              >
+                                <WhatsappLogo size={16} />
+                              </Button>
+                            </>
+                          )}
                           <Button
                             size="icon-sm"
                             variant="ghost"
