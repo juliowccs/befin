@@ -3,7 +3,10 @@
 import * as React from "react";
 import { onLocalMutation } from "@/lib/db";
 import {
+  appendSyncHistory,
+  getSyncHistory,
   getSyncMeta,
+  type SyncHistoryEntry,
   type SyncStatus,
   syncWithServer,
 } from "@/lib/sync";
@@ -16,6 +19,7 @@ export interface SyncContextValue {
   status: SyncStatus;
   lastSyncedAt: number | null;
   error: string | null;
+  history: SyncHistoryEntry[];
   syncNow: () => Promise<void>;
 }
 
@@ -35,11 +39,13 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     status: SyncStatus;
     lastSyncedAt: number | null;
     error: string | null;
+    history: SyncHistoryEntry[];
   }>(() => ({
     userId: null,
     status: "unauthenticated",
     lastSyncedAt: null,
     error: null,
+    history: [],
   }));
 
   const activeUserIdRef = React.useRef<string | null>(userId);
@@ -56,12 +62,19 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         status: "unauthenticated",
         lastSyncedAt: null,
         error: null,
+        history: [],
       });
       return;
     }
 
     if (!isBrowserOnline()) {
       const meta = getSyncMeta(currentUserId);
+      const nextHistory = appendSyncHistory(currentUserId, {
+        timestamp: Date.now(),
+        status: "offline",
+        pushedCount: 0,
+        pulledCount: 0,
+      });
       setState((prev) => ({
         userId: currentUserId,
         status: "offline",
@@ -70,6 +83,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
             ? (prev.lastSyncedAt ?? meta.lastSyncedAt)
             : meta.lastSyncedAt,
         error: null,
+        history: nextHistory,
       }));
       return;
     }
@@ -83,17 +97,29 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           ? (prev.lastSyncedAt ?? metaBefore.lastSyncedAt)
           : metaBefore.lastSyncedAt,
       error: null,
+      history:
+        prev.userId === currentUserId
+          ? prev.history
+          : getSyncHistory(currentUserId),
     }));
 
     try {
       const result = await syncWithServer(currentUserId);
       if (activeUserIdRef.current !== currentUserId) return;
 
+      const nextHistory = appendSyncHistory(currentUserId, {
+        timestamp: result.serverTime,
+        status: "success",
+        pushedCount: result.pushedCount,
+        pulledCount: result.pulledCount,
+      });
+
       setState({
         userId: currentUserId,
         status: "synced",
         lastSyncedAt: result.serverTime,
         error: null,
+        history: nextHistory,
       });
     } catch (err) {
       if (activeUserIdRef.current !== currentUserId) return;
@@ -101,11 +127,18 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
       const metaAfter = getSyncMeta(currentUserId);
       if (!isBrowserOnline()) {
+        const nextHistory = appendSyncHistory(currentUserId, {
+          timestamp: Date.now(),
+          status: "offline",
+          pushedCount: 0,
+          pulledCount: 0,
+        });
         setState({
           userId: currentUserId,
           status: "offline",
           lastSyncedAt: metaAfter.lastSyncedAt,
           error: null,
+          history: nextHistory,
         });
         return;
       }
@@ -114,11 +147,19 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         err instanceof Error && err.message
           ? err.message
           : "Não foi possível sincronizar agora.";
+      const nextHistory = appendSyncHistory(currentUserId, {
+        timestamp: Date.now(),
+        status: "error",
+        pushedCount: 0,
+        pulledCount: 0,
+        error: message,
+      });
       setState({
         userId: currentUserId,
         status: "error",
         lastSyncedAt: metaAfter.lastSyncedAt,
         error: message,
+        history: nextHistory,
       });
     }
   }, []);
@@ -160,6 +201,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
             ? (prev.lastSyncedAt ?? meta.lastSyncedAt)
             : meta.lastSyncedAt,
         error: null,
+        history:
+          prev.userId === userId ? prev.history : getSyncHistory(userId),
       }));
     };
 
@@ -205,6 +248,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         status: "unauthenticated",
         lastSyncedAt: null,
         error: null,
+        history: [],
         syncNow,
       };
     }
@@ -215,6 +259,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         status: isBrowserOnline() ? "idle" : "offline",
         lastSyncedAt: meta.lastSyncedAt,
         error: null,
+        history: getSyncHistory(userId),
         syncNow,
       };
     }
@@ -223,6 +268,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       status: state.status,
       lastSyncedAt: state.lastSyncedAt,
       error: state.error,
+      history: state.history,
       syncNow,
     };
   }, [userId, state, syncNow]);

@@ -13,7 +13,17 @@ import type { ValidatedSyncPayload } from "./schemas/sync";
 
 const MAX_SYNC_BATCH = 5000;
 const SYNC_META_KEY_PREFIX = "befin_sync_meta_v1:";
+const SYNC_HISTORY_KEY_PREFIX = "befin_sync_history_v1:";
+const MAX_SYNC_HISTORY = 10;
 const CLOCK_SKEW_LEEWAY_MS = 60_000;
+
+export interface SyncHistoryEntry {
+  timestamp: number;
+  status: "success" | "error" | "offline";
+  pushedCount: number;
+  pulledCount: number;
+  error?: string;
+}
 
 export type SyncStatus =
   | "idle"
@@ -159,12 +169,16 @@ export function clearSyncMeta(userId?: string): void {
   try {
     if (userId) {
       window.localStorage.removeItem(getMetaStorageKey(userId));
+      window.localStorage.removeItem(`${SYNC_HISTORY_KEY_PREFIX}${userId}`);
       return;
     }
     const keysToRemove: string[] = [];
     for (let i = 0; i < window.localStorage.length; i++) {
       const key = window.localStorage.key(i);
-      if (key?.startsWith(SYNC_META_KEY_PREFIX)) {
+      if (
+        key?.startsWith(SYNC_META_KEY_PREFIX) ||
+        key?.startsWith(SYNC_HISTORY_KEY_PREFIX)
+      ) {
         keysToRemove.push(key);
       }
     }
@@ -174,6 +188,59 @@ export function clearSyncMeta(userId?: string): void {
   } catch {
     // Ignore storage access errors
   }
+}
+
+export function buildNextSyncHistory(
+  current: SyncHistoryEntry[],
+  entry: SyncHistoryEntry,
+): SyncHistoryEntry[] {
+  const normalized: SyncHistoryEntry = {
+    timestamp: Math.trunc(entry.timestamp),
+    status: entry.status,
+    pushedCount: Math.max(0, Math.trunc(entry.pushedCount)),
+    pulledCount: Math.max(0, Math.trunc(entry.pulledCount)),
+    ...(entry.error ? { error: entry.error.slice(0, 160) } : {}),
+  };
+  return [normalized, ...current].slice(0, MAX_SYNC_HISTORY);
+}
+
+export function getSyncHistory(userId: string): SyncHistoryEntry[] {
+  if (typeof window === "undefined" || !userId) return [];
+  try {
+    const raw = window.localStorage.getItem(`${SYNC_HISTORY_KEY_PREFIX}${userId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is SyncHistoryEntry =>
+          Boolean(item) &&
+          typeof item.timestamp === "number" &&
+          (item.status === "success" ||
+            item.status === "error" ||
+            item.status === "offline"),
+      )
+      .slice(0, MAX_SYNC_HISTORY);
+  } catch {
+    return [];
+  }
+}
+
+export function appendSyncHistory(
+  userId: string,
+  entry: SyncHistoryEntry,
+): SyncHistoryEntry[] {
+  if (typeof window === "undefined" || !userId) return [];
+  const next = buildNextSyncHistory(getSyncHistory(userId), entry);
+  try {
+    window.localStorage.setItem(
+      `${SYNC_HISTORY_KEY_PREFIX}${userId}`,
+      JSON.stringify(next),
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
 }
 
 function selectBatch<T extends { updated_at: number }>(
