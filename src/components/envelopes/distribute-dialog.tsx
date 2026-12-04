@@ -3,7 +3,8 @@
 import * as React from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
-import { CurrencyDollar, Divide, Percent } from "@phosphor-icons/react";
+import { toast } from "sonner";
+import { CurrencyDollar, Divide, FloppyDisk, Percent, Trash } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,12 +17,24 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { distributeFreeBalanceInDb } from "@/lib/db";
+import { useBefinData } from "@/hooks/use-befin-data";
+import {
+  addDistributionTemplate,
+  deleteDistributionTemplate,
+  distributeFreeBalanceInDb,
+} from "@/lib/db";
+import {
+  convertFlatToPercentages,
+  convertPercentagesToFlat,
+  getFlatTemplateTotalCents,
+  isFlatTemplateAvailable,
+} from "@/lib/distribution-templates";
 import { getEnvelopeColorStyle, getEnvelopeIcon } from "@/lib/envelope-styles";
-import type { EnvelopeRecord } from "@/lib/ledger";
+import type { DistributionTemplateRecord, EnvelopeRecord } from "@/lib/ledger";
 import {
   distributeByPercentages,
   formatCents,
+  formatCentsDecimal,
   maskCurrencyInput,
   parseCentsInput,
 } from "@/lib/money";
@@ -71,10 +84,12 @@ function DistributeForm({
   envelopeBalances: Record<string, number>;
   onClose: () => void;
 }) {
+  const { distributionTemplates } = useBefinData();
   const [serverError, setServerError] = React.useState<string | null>(null);
+  const [templateName, setTemplateName] = React.useState("");
+  const [isSavingTemplate, setIsSavingTemplate] = React.useState(false);
 
   const {
-    register,
     control,
     handleSubmit,
     setValue,
@@ -156,6 +171,119 @@ function DistributeForm({
         next[env.id] = (val / 100).toFixed(2).replace(".", ",");
       });
       setValue("allocations", next);
+    }
+  };
+
+  const handleModeSwitch = (next: "FIXED" | "PERCENTAGE") => {
+    if (next === mode) return;
+    setServerError(null);
+    const currentValues = watchedAllocations ?? {};
+
+    if (mode === "FIXED" && next === "PERCENTAGE") {
+      const flatItems = envelopes
+        .map((env) => ({
+          envelopeId: env.id,
+          cents: Math.max(0, parseCentsInput(currentValues[env.id] ?? "")),
+        }))
+        .filter((item) => item.cents > 0);
+
+      if (flatItems.length > 0) {
+        const pctMap = convertFlatToPercentages(flatItems, safeFreeBalance);
+        const nextAllocations: Record<string, string> = {};
+        for (const [envId, pct] of Object.entries(pctMap)) {
+          if (pct > 0) {
+            nextAllocations[envId] = String(pct).replace(".", ",");
+          }
+        }
+        setValue("allocations", nextAllocations);
+      } else {
+        setValue("allocations", {});
+      }
+    } else if (mode === "PERCENTAGE" && next === "FIXED") {
+      const pctItems = envelopes
+        .map((env) => {
+          const cleaned = (currentValues[env.id] ?? "").replace(",", ".").trim();
+          const parsed = cleaned ? Number(cleaned) : 0;
+          return {
+            envelopeId: env.id,
+            percentage: Number.isFinite(parsed) && parsed > 0 ? parsed : 0,
+          };
+        })
+        .filter((item) => item.percentage > 0);
+
+      if (pctItems.length > 0 && safeFreeBalance > 0) {
+        const flatMap = convertPercentagesToFlat(safeFreeBalance, pctItems);
+        const nextAllocations: Record<string, string> = {};
+        for (const [envId, cents] of Object.entries(flatMap)) {
+          if (cents > 0) {
+            nextAllocations[envId] = formatCentsDecimal(cents);
+          }
+        }
+        setValue("allocations", nextAllocations);
+      } else {
+        setValue("allocations", {});
+      }
+    }
+
+    setValue("mode", next);
+  };
+
+  const handleApplyTemplate = (template: DistributionTemplateRecord) => {
+    if (!isFlatTemplateAvailable(template, safeFreeBalance)) return;
+    setServerError(null);
+    const nextAllocations: Record<string, string> = {};
+    for (const item of template.items) {
+      if (item.value <= 0) continue;
+      nextAllocations[item.envelope_id] =
+        template.mode === "FIXED"
+          ? formatCentsDecimal(item.value)
+          : String(item.value).replace(".", ",");
+    }
+    setValue("mode", template.mode);
+    setValue("allocations", nextAllocations);
+  };
+
+  const handleSaveTemplate = async () => {
+    const cleanName = templateName.trim();
+    if (!cleanName) {
+      setServerError("Informe um nome para salvar o template.");
+      return;
+    }
+    if (computedPreview.totalAssigned <= 0 || computedPreview.exceeds) {
+      setServerError("Preencha valores válidos antes de salvar o template.");
+      return;
+    }
+
+    setIsSavingTemplate(true);
+    setServerError(null);
+    try {
+      const currentValues = watchedAllocations ?? {};
+      const items = envelopes
+        .map((env, idx) => {
+          if (mode === "FIXED") {
+            return {
+              envelope_id: env.id,
+              value: computedPreview.centsPerEnv[idx] ?? 0,
+            };
+          }
+          const cleaned = (currentValues[env.id] ?? "").replace(",", ".").trim();
+          const parsed = cleaned ? Number(cleaned) : 0;
+          return {
+            envelope_id: env.id,
+            value: Number.isFinite(parsed) && parsed > 0 ? parsed : 0,
+          };
+        })
+        .filter((item) => item.value > 0);
+
+      await addDistributionTemplate({
+        name: cleanName,
+        mode,
+        items,
+      });
+      setTemplateName("");
+      toast.success(`Template "${cleanName}" salvo`);
+    } finally {
+      setIsSavingTemplate(false);
     }
   };
 
@@ -241,11 +369,9 @@ function DistributeForm({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Tabs
           value={mode}
-          onValueChange={(next) => {
-            setValue("mode", next as "FIXED" | "PERCENTAGE");
-            setValue("allocations", {});
-            setServerError(null);
-          }}
+          onValueChange={(next) =>
+            handleModeSwitch(next as "FIXED" | "PERCENTAGE")
+          }
           className="flex-1 min-w-52"
         >
           <TabsList>
@@ -271,6 +397,60 @@ function DistributeForm({
           Dividir igual
         </Button>
       </div>
+
+      {distributionTemplates.length > 0 && (
+        <div className="flex flex-col gap-1.5 rounded-2xl border border-border-subtle bg-canvas p-3">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+            Templates salvos
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {distributionTemplates.map((tpl) => {
+              const available = isFlatTemplateAvailable(tpl, safeFreeBalance);
+              const flatTotal = getFlatTemplateTotalCents(tpl);
+              return (
+                <div
+                  key={tpl.id}
+                  className={`inline-flex items-center gap-1 rounded-full border pl-2.5 pr-1 py-1 text-xs font-semibold transition-colors ${
+                    available
+                      ? "border-border-subtle bg-surface text-primary"
+                      : "border-coral-text/40 bg-coral-bg/60 text-coral-text"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    disabled={!available}
+                    onClick={() => handleApplyTemplate(tpl)}
+                    className={`inline-flex items-center gap-1.5 ${
+                      available ? "cursor-pointer hover:underline" : "cursor-not-allowed opacity-90"
+                    }`}
+                  >
+                    <span>{tpl.name}</span>
+                    <span className="text-[10px] opacity-80">
+                      {tpl.mode === "FIXED"
+                        ? available
+                          ? formatCents(flatTotal)
+                          : `${formatCents(flatTotal)} • Saldo insuficiente`
+                        : "%"}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remover template ${tpl.name}`}
+                    onClick={() =>
+                      void deleteDistributionTemplate(tpl.id).then(() =>
+                        toast.success(`Template "${tpl.name}" removido`),
+                      )
+                    }
+                    className="inline-flex h-5 w-5 items-center justify-center rounded-full hover:bg-coral-bg text-text-secondary hover:text-coral-text cursor-pointer"
+                  >
+                    <Trash size={12} weight="bold" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {envelopes.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-border-subtle p-5 text-center text-sm text-text-secondary">
@@ -359,6 +539,33 @@ function DistributeForm({
           </strong>
         </span>
       </div>
+
+      {envelopes.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-dashed border-border-subtle px-3 py-2">
+          <Input
+            value={templateName}
+            onChange={(e) => setTemplateName(e.target.value)}
+            placeholder="Nome do template (ex: Salário 50/30/20)..."
+            aria-label="Nome do template"
+            className="min-h-9 h-9 flex-1 min-w-44 text-xs"
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={
+              isSavingTemplate ||
+              !templateName.trim() ||
+              computedPreview.exceeds ||
+              computedPreview.totalAssigned <= 0
+            }
+            onClick={() => void handleSaveTemplate()}
+          >
+            <FloppyDisk size={14} weight="bold" />
+            Salvar template
+          </Button>
+        </div>
+      )}
 
       {serverError && (
         <p

@@ -5,6 +5,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
 import {
   type BankRecord,
+  type DistributionTemplateRecord,
   type EnvelopeRecord,
   type LedgerSnapshot,
   type ReconciliationRecord,
@@ -21,6 +22,7 @@ export interface BefinDataState {
   thirdParties: ThirdPartyRecord[];
   transactions: TransactionRecord[];
   reconciliations: ReconciliationRecord[];
+  distributionTemplates: DistributionTemplateRecord[];
   snapshot: LedgerSnapshot;
 }
 
@@ -52,13 +54,19 @@ export function useBefinData(): BefinDataState {
     [],
     undefined
   );
+  const rawTemplates = useLiveQuery(
+    () => db.distribution_templates.toArray(),
+    [],
+    undefined
+  );
 
   const isLoading =
     rawBanks === undefined ||
     rawEnvelopes === undefined ||
     rawThirdParties === undefined ||
     rawTransactions === undefined ||
-    rawReconciliations === undefined;
+    rawReconciliations === undefined ||
+    rawTemplates === undefined;
 
   return useMemo(() => {
     if (isLoading) {
@@ -69,6 +77,7 @@ export function useBefinData(): BefinDataState {
         thirdParties: [],
         transactions: [],
         reconciliations: [],
+        distributionTemplates: [],
         snapshot: EMPTY_SNAPSHOT,
       };
     }
@@ -95,6 +104,9 @@ export function useBefinData(): BefinDataState {
         if (b.date !== a.date) return b.date.localeCompare(a.date);
         return b.updated_at - a.updated_at;
       });
+    const distributionTemplates = rawTemplates
+      .filter(isActive)
+      .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 
     const snapshot = calculateLedgerSnapshot(
       transactions,
@@ -109,6 +121,7 @@ export function useBefinData(): BefinDataState {
       thirdParties,
       transactions,
       reconciliations,
+      distributionTemplates,
       snapshot,
     };
   }, [
@@ -118,5 +131,6 @@ export function useBefinData(): BefinDataState {
     rawThirdParties,
     rawTransactions,
     rawReconciliations,
+    rawTemplates,
   ]);
 }

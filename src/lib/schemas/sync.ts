@@ -80,6 +80,20 @@ export const reconciliationSyncRecordSchema = z.object({
   deleted_at: nullableTimestampSchema,
 });
 
+export const distributionTemplateItemSchema = z.object({
+  envelope_id: recordIdSchema,
+  value: z.number().nonnegative().max(MAX_CENTS),
+});
+
+export const distributionTemplateSyncRecordSchema = z.object({
+  id: recordIdSchema,
+  name: z.string().trim().min(1).max(80),
+  mode: z.enum(["FIXED", "PERCENTAGE"]),
+  items: z.array(distributionTemplateItemSchema).max(100),
+  updated_at: timestampSchema,
+  deleted_at: nullableTimestampSchema,
+});
+
 export const syncPayloadSchema = z.object({
   last_synced_at: z.number().int().nonnegative().max(9_999_999_999_999).optional().default(0),
   changes: z
@@ -96,6 +110,10 @@ export const syncPayloadSchema = z.object({
         .optional(),
       reconciliations: z
         .array(reconciliationSyncRecordSchema)
+        .max(MAX_SYNC_BATCH)
+        .optional(),
+      distribution_templates: z
+        .array(distributionTemplateSyncRecordSchema)
         .max(MAX_SYNC_BATCH)
         .optional(),
     })
