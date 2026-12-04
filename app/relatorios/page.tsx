@@ -41,6 +41,7 @@ import {
   ChartTooltipContent,
 } from "@/components/ui/chart";
 import { useBefinData } from "@/hooks/use-befin-data";
+import { usePrivacyMode } from "@/hooks/use-privacy-mode";
 import { type AnalyticsPeriod, computeAnalytics } from "@/lib/analytics";
 import { todayIsoDate } from "@/lib/db";
 import { formatCents } from "@/lib/money";
@@ -109,6 +110,7 @@ const emptySubscribe = () => () => {};
 
 export default function RelatoriosPage() {
   const { isLoading, envelopes, transactions } = useBefinData();
+  const { isPrivate, formatPrivateCents } = usePrivacyMode();
   const [period, setPeriod] = React.useState<AnalyticsPeriod>("6M");
   const todayIso = React.useSyncExternalStore(
     emptySubscribe,
@@ -247,10 +249,10 @@ export default function RelatoriosPage() {
               </span>
             </div>
             <p className="font-display text-2xl font-bold text-coral-text tabular-nums">
-              {formatCents(analytics.totalExpenseCents)}
+              {formatPrivateCents(analytics.totalExpenseCents)}
             </p>
             <p className="text-xs text-coral-text/80 tabular-nums">
-              Ticket médio: {formatCents(analytics.averageTicketCents)} (
+              Ticket médio: {formatPrivateCents(analytics.averageTicketCents)} (
               {analytics.expenseCount}x)
             </p>
           </CardContent>
@@ -267,10 +269,10 @@ export default function RelatoriosPage() {
               </span>
             </div>
             <p className="font-display text-2xl font-bold text-sage-text tabular-nums">
-              {formatCents(analytics.totalIncomeCents)}
+              {formatPrivateCents(analytics.totalIncomeCents)}
             </p>
             <p className="text-xs text-sage-text/80 tabular-nums">
-              Saldo do período: {formatCents(analytics.netBalanceCents)}
+              Saldo do período: {formatPrivateCents(analytics.netBalanceCents)}
             </p>
           </CardContent>
         </Card>
@@ -312,7 +314,7 @@ export default function RelatoriosPage() {
               {analytics.creditSharePercent}%
             </p>
             <p className="text-xs text-amber-text/80 tabular-nums">
-              {formatCents(analytics.creditExpenseCents)} no cartão
+              {formatPrivateCents(analytics.creditExpenseCents)} no cartão
             </p>
           </CardContent>
         </Card>
@@ -705,7 +707,7 @@ export default function RelatoriosPage() {
                         </div>
                       </div>
                       <span className="font-display text-sm sm:text-base font-bold text-coral-text tabular-nums shrink-0">
-                        {formatCents(tx.amount_cents)}
+                        {isPrivate ? "R$ ••••" : formatCents(tx.amount_cents)}
                       </span>
                     </div>
                   );

@@ -33,6 +33,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useBefinData } from "@/hooks/use-befin-data";
+import { usePrivacyMode } from "@/hooks/use-privacy-mode";
 import { useSync } from "@/hooks/use-sync";
 import {
   addBank,
@@ -47,7 +48,7 @@ import {
 } from "@/lib/db";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { formatCents, formatCentsDecimal, parseCentsInput } from "@/lib/money";
+import { formatCentsDecimal, parseCentsInput } from "@/lib/money";
 import {
   type SetPasswordValues,
   setPasswordSchema,
@@ -77,6 +78,7 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const router = useRouter();
   const { data: session } = useSession();
+  const { formatPrivateCents } = usePrivacyMode();
   const { banks, thirdParties, snapshot } = useBefinData();
   const {
     status: syncStatus,
@@ -462,7 +464,7 @@ export function SettingsDialog({
                               {bank.name}
                             </p>
                             <p className="text-xs text-text-secondary tabular-nums">
-                              Saldo salvo: {formatCents(bank.balance_cents)}
+                              Saldo salvo: {formatPrivateCents(bank.balance_cents)}
                             </p>
                           </div>
                         </div>
@@ -602,7 +604,7 @@ export function SettingsDialog({
                                 variant={receivable > 0 ? "mauve" : "outline"}
                                 className="tabular-nums"
                               >
-                                A Receber: {formatCents(receivable)}
+                                A Receber: {formatPrivateCents(receivable)}
                               </Badge>
                             </div>
                           </div>

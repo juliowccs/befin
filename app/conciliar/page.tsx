@@ -34,6 +34,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useBefinData } from "@/hooks/use-befin-data";
+import { usePrivacyMode } from "@/hooks/use-privacy-mode";
 import {
   applyYieldSurplusToEmergencyFundInDb,
   deleteTransaction,
@@ -51,6 +52,7 @@ import {
 
 export default function ConciliarPage() {
   const { openNewTransaction, openSettings } = useAppShell();
+  const { isPrivate, formatPrivateCents } = usePrivacyMode();
   const {
     isLoading,
     banks,
@@ -250,7 +252,7 @@ export default function ConciliarPage() {
               </CardDescription>
             </div>
             <Badge variant="lavender" className="tabular-nums text-sm px-3 py-1">
-              Real: {formatCents(actualCents)}
+              Real: {formatPrivateCents(actualCents)}
             </Badge>
           </div>
         </CardHeader>
@@ -351,13 +353,13 @@ export default function ConciliarPage() {
           <div className="flex items-center justify-between py-1">
             <span className="text-text-secondary">(+) Soma das Caixinhas</span>
             <span className="font-semibold text-primary tabular-nums">
-              {formatCents(snapshot.totalEnvelopesCents)}
+              {formatPrivateCents(snapshot.totalEnvelopesCents)}
             </span>
           </div>
           <div className="flex items-center justify-between py-1">
             <span className="text-text-secondary">(+) Saldo Livre</span>
             <span className="font-semibold text-primary tabular-nums">
-              {formatCents(snapshot.freeBalanceCents)}
+              {formatPrivateCents(snapshot.freeBalanceCents)}
             </span>
           </div>
           <div className="flex items-center justify-between py-1">
@@ -365,7 +367,7 @@ export default function ConciliarPage() {
               (+) Crédito A Pagar (Seu)
             </span>
             <span className="font-semibold text-amber-text tabular-nums">
-              {formatCents(snapshot.creditPayableCents)}
+              {formatPrivateCents(snapshot.creditPayableCents)}
             </span>
           </div>
           <div className="flex items-center justify-between py-1">
@@ -373,7 +375,8 @@ export default function ConciliarPage() {
               (-) A Receber (Terceiros)
             </span>
             <span className="font-semibold text-mauve-text tabular-nums">
-              -{formatCents(snapshot.thirdPartyReceivableCents)}
+              {isPrivate ? "" : "-"}
+              {formatPrivateCents(snapshot.thirdPartyReceivableCents)}
             </span>
           </div>
 
@@ -382,7 +385,7 @@ export default function ConciliarPage() {
               (=) Saldo Esperado nos Bancos
             </span>
             <span className="font-display text-xl font-bold text-primary tabular-nums">
-              {formatCents(reconciliation.expectedCents)}
+              {formatPrivateCents(reconciliation.expectedCents)}
             </span>
           </div>
         </CardContent>
@@ -417,8 +420,8 @@ export default function ConciliarPage() {
                   Contas batendo centavo por centavo!
                 </h2>
                 <p className="mt-1 text-sm text-sage-text/90">
-                  O saldo real nos bancos ({formatCents(reconciliation.actualCents)})
-                  corresponde exatamente ao esperado ({formatCents(reconciliation.expectedCents)}).
+                  O saldo real nos bancos ({formatPrivateCents(reconciliation.actualCents)})
+                  corresponde exatamente ao esperado ({formatPrivateCents(reconciliation.expectedCents)}).
                 </p>
               </div>
             </div>
@@ -470,22 +473,22 @@ export default function ConciliarPage() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-display text-xl font-bold text-sage-text">
-                      Sobrou {formatCents(reconciliation.discrepancyCents)}
+                      Sobrou {formatPrivateCents(reconciliation.discrepancyCents)}
                     </h2>
                     {reconciliation.isYieldCompatible && (
                       <Badge variant="sage">Compatível com rendimentos</Badge>
                     )}
                   </div>
                   <p className="mt-1 text-sm text-sage-text/90">
-                    Você tem {formatCents(reconciliation.actualCents)} reais nos
-                    bancos contra {formatCents(reconciliation.expectedCents)}{" "}
+                    Você tem {formatPrivateCents(reconciliation.actualCents)} reais nos
+                    bancos contra {formatPrivateCents(reconciliation.expectedCents)}{" "}
                     esperados.
                     {totalYieldCents > 0 && (
                       <>
                         {" "}
                         Rendimentos informados:{" "}
                         <strong className="tabular-nums">
-                          {formatCents(totalYieldCents)}
+                          {formatPrivateCents(totalYieldCents)}
                         </strong>
                         .
                       </>
@@ -515,7 +518,7 @@ export default function ConciliarPage() {
                     onClick={handleSendSurplusToEmergency}
                   >
                     <CheckCircle size={16} weight="bold" />
-                    Enviar {formatCents(reconciliation.discrepancyCents)} para
+                    Enviar {formatPrivateCents(reconciliation.discrepancyCents)} para
                     Reserva
                   </Button>
                 </div>
@@ -583,12 +586,12 @@ export default function ConciliarPage() {
                 <div>
                   <h2 className="font-display text-xl font-bold text-coral-text">
                     Faltou{" "}
-                    {formatCents(Math.abs(reconciliation.discrepancyCents))} nos
+                    {formatPrivateCents(Math.abs(reconciliation.discrepancyCents))} nos
                     bancos
                   </h2>
                   <p className="mt-1 text-sm text-coral-text/90 leading-relaxed">
-                    Saldo real ({formatCents(reconciliation.actualCents)}) está
-                    abaixo do esperado ({formatCents(reconciliation.expectedCents)}
+                    Saldo real ({formatPrivateCents(reconciliation.actualCents)}) está
+                    abaixo do esperado ({formatPrivateCents(reconciliation.expectedCents)}
                     ). <strong>Nenhum ajuste automático é criado</strong> —
                     revise os lançamentos abaixo para encontrar o gasto não
                     registrado.
@@ -689,8 +692,8 @@ export default function ConciliarPage() {
                   </span>
                   <span className="text-text-secondary tabular-nums">
                     Data: {rec.date.split("-").reverse().join("/")} • Esperado:{" "}
-                    {formatCents(rec.expected_cents)} • Real:{" "}
-                    {formatCents(rec.actual_cents)}
+                    {formatPrivateCents(rec.expected_cents)} • Real:{" "}
+                    {formatPrivateCents(rec.actual_cents)}
                   </span>
                 </div>
                 <Badge
@@ -706,8 +709,8 @@ export default function ConciliarPage() {
                   {rec.discrepancy_cents === 0
                     ? "Bateu exato"
                     : rec.discrepancy_cents > 0
-                      ? `+${formatCents(rec.discrepancy_cents)}`
-                      : formatCents(rec.discrepancy_cents)}
+                      ? `${isPrivate ? "" : "+"}${formatPrivateCents(rec.discrepancy_cents)}`
+                      : formatPrivateCents(rec.discrepancy_cents)}
                 </Badge>
               </div>
             ))}

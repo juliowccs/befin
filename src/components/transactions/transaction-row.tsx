@@ -18,13 +18,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { usePrivacyMode } from "@/hooks/use-privacy-mode";
 import type {
   BankRecord,
   EnvelopeRecord,
   ThirdPartyRecord,
   TransactionRecord,
 } from "@/lib/ledger";
-import { formatCents } from "@/lib/money";
 import { editorialSpring, fastTransition } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
@@ -68,6 +68,7 @@ export const TransactionRow = React.forwardRef<
   },
   ref
 ) {
+  const { isPrivate, formatPrivateCents } = usePrivacyMode();
   const [isDeleteOpen, setIsDeleteOpen] = React.useState(false);
   const [isDeleting, setIsDeleting] = React.useState(false);
   const deleteLockRef = React.useRef(false);
@@ -252,8 +253,8 @@ export const TransactionRow = React.forwardRef<
                   : "text-primary"
           )}
         >
-          {amountPrefix}
-          {formatCents(transaction.amount_cents)}
+          {isPrivate ? "" : amountPrefix}
+          {formatPrivateCents(transaction.amount_cents)}
         </span>
 
         {onEdit && (
@@ -300,8 +301,8 @@ export const TransactionRow = React.forwardRef<
                   <span className="font-semibold text-primary">
                     {transaction.description}
                   </span>{" "}
-                  ({amountPrefix}
-                  {formatCents(transaction.amount_cents)})? Esta ação não pode ser
+                  ({isPrivate ? "" : amountPrefix}
+                  {formatPrivateCents(transaction.amount_cents)})? Esta ação não pode ser
                   desfeita.
                 </DialogDescription>
               </div>

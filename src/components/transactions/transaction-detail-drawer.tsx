@@ -25,6 +25,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
+import { usePrivacyMode } from "@/hooks/use-privacy-mode";
 import { BankIcon } from "@/lib/bank-icons";
 import type {
   BankRecord,
@@ -32,7 +33,6 @@ import type {
   ThirdPartyRecord,
   TransactionRecord,
 } from "@/lib/ledger";
-import { formatCents } from "@/lib/money";
 import { cn, getUuidV7Timestamp } from "@/lib/utils";
 
 export interface TransactionDetailDrawerProps {
@@ -127,6 +127,7 @@ export function TransactionDetailDrawer({
   onSettle,
   isSettling = false,
 }: TransactionDetailDrawerProps) {
+  const { isPrivate, formatPrivateCents } = usePrivacyMode();
   const [focusedTxId, setFocusedTxId] = React.useState<string | null>(null);
   const [confirmingDeleteId, setConfirmingDeleteId] = React.useState<
     string | null
@@ -257,8 +258,8 @@ export function TransactionDetailDrawer({
               <DrawerTitle
                 className={cn("mt-0.5 text-2xl tabular-nums", meta.amountClass)}
               >
-                {meta.amountPrefix}
-                {formatCents(tx.amount_cents)}
+                {isPrivate ? "" : meta.amountPrefix}
+                {formatPrivateCents(tx.amount_cents)}
               </DrawerTitle>
             </div>
           </div>
@@ -453,7 +454,7 @@ export function TransactionDetailDrawer({
               Resumo de {transactions.length} movimentações
             </DrawerDescription>
             <DrawerTitle className="mt-0.5 text-2xl tabular-nums">
-              {formatCents(totalCents)}
+              {formatPrivateCents(totalCents)}
             </DrawerTitle>
           </div>
           <DrawerCloseButton onClick={() => onOpenChange(false)} />
@@ -463,11 +464,11 @@ export function TransactionDetailDrawer({
           {pendingTxs.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="amber" className="tabular-nums">
-                {pendingTxs.length} em aberto ({formatCents(pendingCents)})
+                {pendingTxs.length} em aberto ({formatPrivateCents(pendingCents)})
               </Badge>
               {paidTxs.length > 0 && (
                 <Badge variant="sage" className="tabular-nums">
-                  {paidTxs.length} pago(s) ({formatCents(paidCents)})
+                  {paidTxs.length} pago(s) ({formatPrivateCents(paidCents)})
                 </Badge>
               )}
             </div>
@@ -546,8 +547,8 @@ export function TransactionDetailDrawer({
                         meta.amountClass
                       )}
                     >
-                      {meta.amountPrefix}
-                      {formatCents(tx.amount_cents)}
+                      {isPrivate ? "" : meta.amountPrefix}
+                      {formatPrivateCents(tx.amount_cents)}
                     </span>
                     <CaretRight
                       size={14}

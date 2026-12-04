@@ -43,6 +43,7 @@ import {
 } from "@/lib/schemas/forms";
 import { Label } from "@/components/ui/label";
 import { useBefinData } from "@/hooks/use-befin-data";
+import { usePrivacyMode } from "@/hooks/use-privacy-mode";
 import { addEnvelope, deleteEnvelope, updateEnvelope } from "@/lib/db";
 import {
   ENVELOPE_COLOR_LIST,
@@ -51,12 +52,12 @@ import {
   getEnvelopeIcon,
 } from "@/lib/envelope-styles";
 import type { EnvelopeRecord } from "@/lib/ledger";
-import { formatCents } from "@/lib/money";
 import { editorialSpring, staggerContainer, staggerItem } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 export default function CaixinhasPage() {
   const { openNewTransaction } = useAppShell();
+  const { formatPrivateCents } = usePrivacyMode();
   const { isLoading, envelopes, transactions, snapshot } = useBefinData();
 
   const [isDistributeOpen, setIsDistributeOpen] = React.useState(false);
@@ -114,7 +115,7 @@ export default function CaixinhasPage() {
             disabled={snapshot.freeBalanceCents <= 0}
           >
             <Sparkle size={15} weight="duotone" />
-            Distribuir ({formatCents(snapshot.freeBalanceCents)})
+            Distribuir ({formatPrivateCents(snapshot.freeBalanceCents)})
           </Button>
           <Button
             variant="outline"
@@ -138,11 +139,11 @@ export default function CaixinhasPage() {
             <div>
               <CardDescription>Total guardado nas caixinhas</CardDescription>
               <CardTitle className="mt-0.5 text-2xl sm:text-3xl tabular-nums">
-                {formatCents(snapshot.totalEnvelopesCents)}
+                {formatPrivateCents(snapshot.totalEnvelopesCents)}
               </CardTitle>
             </div>
             <Badge variant="lavender" className="tabular-nums">
-              Saldo Livre: {formatCents(snapshot.freeBalanceCents)}
+              Saldo Livre: {formatPrivateCents(snapshot.freeBalanceCents)}
             </Badge>
           </div>
         </CardHeader>
@@ -261,7 +262,7 @@ export default function CaixinhasPage() {
                           balance < 0 ? "text-coral-text" : "text-primary"
                         )}
                       >
-                        {formatCents(balance)}
+                        {formatPrivateCents(balance)}
                       </span>
                     </div>
 

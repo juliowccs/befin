@@ -17,13 +17,13 @@ import {
 } from "@/components/ui/card";
 import { Select, type SelectOptionItem } from "@/components/ui/select";
 import { useBefinData } from "@/hooks/use-befin-data";
+import { usePrivacyMode } from "@/hooks/use-privacy-mode";
 import { getEnvelopeColorStyle, getEnvelopeIcon } from "@/lib/envelope-styles";
 import {
   filterEnvelopeTransactions,
   type TransactionRecord,
   type TransactionType,
 } from "@/lib/ledger";
-import { formatCents } from "@/lib/money";
 
 const TYPE_OPTIONS: SelectOptionItem[] = [
   { value: "ALL", label: "Todos os tipos" },
@@ -45,6 +45,7 @@ function formatMonthLabel(monthKey: string): string {
 export default function CaixinhaExtratoPage() {
   const params = useParams<{ id: string }>();
   const envelopeId = params?.id ?? "";
+  const { formatPrivateCents } = usePrivacyMode();
 
   const { isLoading, banks, envelopes, thirdParties, transactions, snapshot } =
     useBefinData();
@@ -190,7 +191,7 @@ export default function CaixinhaExtratoPage() {
               Saldo atual
             </p>
             <p className="font-display text-2xl sm:text-3xl font-bold tabular-nums text-primary">
-              {formatCents(balanceCents)}
+              {formatPrivateCents(balanceCents)}
             </p>
           </div>
         </CardContent>

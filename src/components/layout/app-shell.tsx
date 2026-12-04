@@ -7,6 +7,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { MotionConfig, motion } from "motion/react";
 import {
   ChartBar,
+  Eye,
+  EyeSlash,
   GearSix,
   House,
   PiggyBank,
@@ -18,6 +20,7 @@ import { BefinMark, BefinWordmark } from "@/components/brand/befin-logo";
 import { PwaProvider } from "@/components/pwa/pwa-provider";
 import type { SettingsTab } from "@/components/settings/settings-dialog";
 import type { NewTransactionPreset } from "@/components/transactions/new-transaction-dialog";
+import { PrivacyModeProvider, usePrivacyMode } from "@/hooks/use-privacy-mode";
 import { SyncProvider } from "@/hooks/use-sync";
 
 const SettingsDialog = dynamic(
@@ -68,6 +71,42 @@ function isPublicShellRoute(pathname: string): boolean {
     pathname.startsWith("/cadastro") ||
     pathname.startsWith("/privacidade") ||
     pathname.startsWith("/termos")
+  );
+}
+
+function PrivacyToggleButton({ compact = false }: { compact?: boolean }) {
+  const { isPrivate, togglePrivacy } = usePrivacyMode();
+  return (
+    <button
+      type="button"
+      onClick={togglePrivacy}
+      aria-label={isPrivate ? "Mostrar valores" : "Ocultar valores"}
+      aria-pressed={isPrivate}
+      title={isPrivate ? "Mostrar valores" : "Ocultar valores"}
+      className={cn(
+        "inline-flex items-center justify-center rounded-2xl border border-border-subtle bg-surface text-primary shadow-xs transition-colors hover:bg-surface-lavender focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer",
+        compact ? "min-h-10 w-10 p-2" : "w-full justify-between px-3.5 py-2.5 text-sm font-semibold text-text-secondary hover:text-primary border-transparent bg-transparent shadow-none hover:bg-surface-lavender/50",
+      )}
+    >
+      {compact ? (
+        isPrivate ? (
+          <EyeSlash size={18} weight="duotone" aria-hidden="true" />
+        ) : (
+          <Eye size={18} weight="duotone" aria-hidden="true" />
+        )
+      ) : (
+        <>
+          <span className="flex items-center gap-3">
+            {isPrivate ? (
+              <EyeSlash size={19} weight="duotone" aria-hidden="true" />
+            ) : (
+              <Eye size={19} weight="duotone" aria-hidden="true" />
+            )}
+            <span>{isPrivate ? "Mostrar valores" : "Ocultar valores"}</span>
+          </span>
+        </>
+      )}
+    </button>
   );
 }
 
@@ -144,6 +183,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <MotionConfig reducedMotion="user">
       <SyncProvider>
+        <PrivacyModeProvider>
         {isPublicRoute ? (
           <>
             <PwaProvider showSplash={false} showInstallPrompt={false} />
@@ -227,7 +267,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          <div className="border-t border-border-subtle/80 p-3">
+          <div className="space-y-1 border-t border-border-subtle/80 p-3">
+            <PrivacyToggleButton />
             <button
               type="button"
               onClick={() => openSettings("banks")}
@@ -251,6 +292,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
 
             <div className="flex items-center gap-2">
+              <PrivacyToggleButton compact />
               <Link
                 href="/relatorios"
                 aria-label="Relatórios"
@@ -389,6 +431,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
           </AppShellContext.Provider>
         )}
+        </PrivacyModeProvider>
       </SyncProvider>
     </MotionConfig>
   );

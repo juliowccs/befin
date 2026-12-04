@@ -3,6 +3,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { Suspense } from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -14,9 +15,22 @@ import {
   Users,
   X,
 } from "@phosphor-icons/react";
-import { NewTransactionDialog } from "@/components/transactions/new-transaction-dialog";
-import { TransactionDetailDrawer } from "@/components/transactions/transaction-detail-drawer";
 import { TransactionRow } from "@/components/transactions/transaction-row";
+
+const NewTransactionDialog = dynamic(
+  () =>
+    import("@/components/transactions/new-transaction-dialog").then(
+      (m) => m.NewTransactionDialog
+    ),
+  { ssr: false }
+);
+const TransactionDetailDrawer = dynamic(
+  () =>
+    import("@/components/transactions/transaction-detail-drawer").then(
+      (m) => m.TransactionDetailDrawer
+    ),
+  { ssr: false }
+);
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,25 +46,34 @@ import { getEnvelopeColorStyle, getEnvelopeIcon } from "@/lib/envelope-styles";
 import { Wallet } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import { useBefinData } from "@/hooks/use-befin-data";
+import { usePrivacyMode } from "@/hooks/use-privacy-mode";
 import { deleteTransaction, settleTransactionsInDb } from "@/lib/db";
 import type {
   TransactionRecord,
   TransactionStatus,
   TransactionType,
 } from "@/lib/ledger";
-import { formatCents } from "@/lib/money";
 import { editorialSpring } from "@/lib/motion";
+
+function ExtratoSkeleton() {
+  return (
+    <div className="flex flex-col gap-6" aria-hidden="true">
+      <div className="space-y-2">
+        <div className="h-8 w-56 animate-pulse rounded-xl bg-surface" />
+        <div className="h-4 w-72 max-w-full animate-pulse rounded-lg bg-surface" />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+        <div className="h-40 animate-pulse rounded-3xl bg-surface" />
+        <div className="h-40 animate-pulse rounded-3xl bg-surface" />
+      </div>
+      <div className="h-96 animate-pulse rounded-3xl bg-surface" />
+    </div>
+  );
+}
 
 export default function ExtratoPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex flex-col gap-4">
-          <div className="h-36 animate-pulse rounded-3xl bg-surface" />
-          <div className="h-64 animate-pulse rounded-3xl bg-surface" />
-        </div>
-      }
-    >
+    <Suspense fallback={<ExtratoSkeleton />}>
       <ExtratoContent />
     </Suspense>
   );
@@ -66,6 +89,7 @@ function ExtratoContent() {
 
   const { isLoading, banks, envelopes, thirdParties, transactions, snapshot } =
     useBefinData();
+  const { formatPrivateCents } = usePrivacyMode();
 
   const [searchQuery, setSearchQuery] = React.useState("");
   const [typeFilter, setTypeFilter] = React.useState<"ALL" | TransactionType>(
@@ -275,12 +299,7 @@ function ExtratoContent() {
     thirdPartyFilter !== "ALL";
 
   if (isLoading) {
-    return (
-      <div className="flex flex-col gap-5">
-        <div className="h-36 animate-pulse rounded-3xl bg-surface" />
-        <div className="h-64 animate-pulse rounded-3xl bg-surface" />
-      </div>
-    );
+    return <ExtratoSkeleton />;
   }
 
   return (
@@ -305,7 +324,7 @@ function ExtratoContent() {
                   Meus Gastos no Crédito (A Pagar)
                 </CardDescription>
                 <CardTitle className="mt-1 text-2xl text-amber-text tabular-nums">
-                  {formatCents(snapshot.creditPayableCents)}
+                  {formatPrivateCents(snapshot.creditPayableCents)}
                 </CardTitle>
               </div>
               <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-bg text-amber-text">
@@ -341,7 +360,7 @@ function ExtratoContent() {
                   Gastos de Terceiros (A Receber)
                 </CardDescription>
                 <CardTitle className="mt-1 text-2xl text-mauve-text tabular-nums">
-                  {formatCents(snapshot.thirdPartyReceivableCents)}
+                  {formatPrivateCents(snapshot.thirdPartyReceivableCents)}
                 </CardTitle>
               </div>
               <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-mauve-bg text-mauve-text">
@@ -365,7 +384,7 @@ function ExtratoContent() {
                       {group.name}
                     </span>
                     <Badge variant="mauve" className="tabular-nums">
-                      {formatCents(group.totalCents)}
+                      {formatPrivateCents(group.totalCents)}
                     </Badge>
                   </div>
                   <Button
@@ -633,7 +652,7 @@ function ExtratoContent() {
                       {selectedIds.size} item(ns) selecionado(s)
                     </span>
                     <span className="font-display text-base font-bold tabular-nums">
-                      Total: {formatCents(selectedTotalCents)}
+                      Total: {formatPrivateCents(selectedTotalCents)}
                     </span>
                   </div>
 
@@ -702,37 +721,41 @@ function ExtratoContent() {
         )}
       </AnimatePresence>
 
-      <NewTransactionDialog
-        open={Boolean(editingTransaction)}
-        onOpenChange={(open) => {
-          if (!open) setEditingTransaction(null);
-        }}
-        transaction={editingTransaction}
-        sessionKey={editSessionKey}
-      />
+      {Boolean(editingTransaction) && (
+        <NewTransactionDialog
+          open={Boolean(editingTransaction)}
+          onOpenChange={(open) => {
+            if (!open) setEditingTransaction(null);
+          }}
+          transaction={editingTransaction}
+          sessionKey={editSessionKey}
+        />
+      )}
 
-      <TransactionDetailDrawer
-        open={isDetailOpen}
-        onOpenChange={(open) => {
-          setIsDetailOpen(open);
-          if (!open) setDetailIds([]);
-        }}
-        transactions={detailTransactions}
-        envelopesById={envelopesById}
-        thirdPartiesById={thirdPartiesById}
-        banksById={banksById}
-        onEdit={(item) => {
-          setEditingTransaction(item);
-          setEditSessionKey((k) => k + 1);
-        }}
-        onDelete={(item) =>
-          deleteTransaction(item.id).then(() => {
-            toast.success("Movimentação excluída");
-          })
-        }
-        onSettle={handleSettleIds}
-        isSettling={isSettling}
-      />
+      {isDetailOpen && (
+        <TransactionDetailDrawer
+          open={isDetailOpen}
+          onOpenChange={(open) => {
+            setIsDetailOpen(open);
+            if (!open) setDetailIds([]);
+          }}
+          transactions={detailTransactions}
+          envelopesById={envelopesById}
+          thirdPartiesById={thirdPartiesById}
+          banksById={banksById}
+          onEdit={(item) => {
+            setEditingTransaction(item);
+            setEditSessionKey((k) => k + 1);
+          }}
+          onDelete={(item) =>
+            deleteTransaction(item.id).then(() => {
+              toast.success("Movimentação excluída");
+            })
+          }
+          onSettle={handleSettleIds}
+          isSettling={isSettling}
+        />
+      )}
     </div>
   );
 }
