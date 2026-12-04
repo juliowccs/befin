@@ -44,6 +44,7 @@ import { useBefinData } from "@/hooks/use-befin-data";
 import { usePrivacyMode } from "@/hooks/use-privacy-mode";
 import { type AnalyticsPeriod, computeAnalytics } from "@/lib/analytics";
 import { todayIsoDate } from "@/lib/db";
+import { groupFutureInstallmentsByMonth } from "@/lib/installments";
 import { formatCents } from "@/lib/money";
 import { staggerContainer, staggerItem } from "@/lib/motion";
 
@@ -133,6 +134,18 @@ export default function RelatoriosPage() {
   const envelopesById = React.useMemo(
     () => Object.fromEntries(envelopes.map((e) => [e.id, e])),
     [envelopes],
+  );
+
+  const futureInstallmentGroups = React.useMemo(
+    () =>
+      todayIso ? groupFutureInstallmentsByMonth(transactions, todayIso) : [],
+    [transactions, todayIso],
+  );
+
+  const totalFutureInstallmentsCents = React.useMemo(
+    () =>
+      futureInstallmentGroups.reduce((sum, g) => sum + g.totalCents, 0),
+    [futureInstallmentGroups],
   );
 
   const monthlyData = React.useMemo(
@@ -712,6 +725,84 @@ export default function RelatoriosPage() {
                     </div>
                   );
                 })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </motion.section>
+
+      {/* Parcelas Futuras */}
+      <motion.section variants={staggerItem}>
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle as="h2" className="flex items-center gap-2 text-lg">
+                  <CreditCard size={18} weight="duotone" className="text-amber-text" />
+                  Parcelas Futuras
+                </CardTitle>
+                <CardDescription>
+                  Comprometimento dos próximos meses separado do saldo disponível atual.
+                </CardDescription>
+              </div>
+              {futureInstallmentGroups.length > 0 && (
+                <Badge variant="amber" className="tabular-nums">
+                  Total futuro: {formatPrivateCents(totalFutureInstallmentsCents)}
+                </Badge>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent>
+            {futureInstallmentGroups.length === 0 ? (
+              <p className="py-4 text-center text-sm text-text-secondary">
+                Nenhuma parcela futura em aberto nos próximos meses.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {futureInstallmentGroups.map((group) => (
+                  <div
+                    key={group.monthKey}
+                    className="flex flex-col gap-2 rounded-2xl border border-border-subtle bg-canvas p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-primary">
+                        {group.label}
+                      </span>
+                      <Badge variant="amber" className="tabular-nums">
+                        {formatPrivateCents(group.totalCents)}
+                      </Badge>
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      {group.items.map((item) => {
+                        const env = item.from_envelope_id
+                          ? envelopesById[item.from_envelope_id]
+                          : null;
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 text-xs text-text-secondary"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="truncate font-medium text-primary">
+                                {item.description}
+                              </span>
+                              {item.third_party_id ? (
+                                <Badge variant="mauve">Terceiro</Badge>
+                              ) : (
+                                <Badge variant="outline">
+                                  {env ? env.name : "Saldo Livre"}
+                                </Badge>
+                              )}
+                            </div>
+                            <span className="shrink-0 font-semibold text-primary tabular-nums">
+                              {formatPrivateCents(item.amount_cents)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </CardContent>

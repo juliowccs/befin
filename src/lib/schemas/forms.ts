@@ -49,6 +49,7 @@ export const transactionFormSchema = z
     toBankId: z.string(),
     isThirdParty: z.boolean(),
     thirdPartyId: z.string(),
+    installments: z.number().int().min(1).max(24).optional(),
   })
   .superRefine((data, ctx) => {
     if (data.type === "EXPENSE" && data.isThirdParty && !data.thirdPartyId) {

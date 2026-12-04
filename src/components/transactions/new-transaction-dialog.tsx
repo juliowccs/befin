@@ -33,9 +33,11 @@ import { useBefinData } from "@/hooks/use-befin-data";
 import {
   addThirdParty,
   addTransaction,
+  addTransactionsBulk,
   todayIsoDate,
   updateTransaction,
 } from "@/lib/db";
+import { buildInstallmentTransactions } from "@/lib/installments";
 import { BankIcon } from "@/lib/bank-icons";
 import { getEnvelopeColorStyle, getEnvelopeIcon } from "@/lib/envelope-styles";
 import type {
@@ -178,6 +180,7 @@ function NewTransactionForm({
       thirdPartyId: transaction
         ? (transaction.third_party_id ?? "")
         : (preset?.thirdPartyId ?? ""),
+      installments: 1,
     },
   });
 
@@ -192,6 +195,7 @@ function NewTransactionForm({
   const dateValue = useWatch({ control, name: "date" });
   const isThirdParty = useWatch({ control, name: "isThirdParty" });
   const selectedThirdPartyId = useWatch({ control, name: "thirdPartyId" });
+  const installments = useWatch({ control, name: "installments" }) ?? 1;
 
   const parsedCents = parseCentsInput(amountInput ?? "");
   const selectedThirdParty =
@@ -318,6 +322,16 @@ function NewTransactionForm({
         await updateTransaction(transaction.id, payload);
         onClose();
         toast.success("Movimentação atualizada");
+      } else if (
+        values.type === "EXPENSE" &&
+        values.paymentMethod === "CREDIT" &&
+        (values.installments ?? 1) > 1
+      ) {
+        const count = values.installments ?? 1;
+        const installmentPayloads = buildInstallmentTransactions(payload, count);
+        await addTransactionsBulk(installmentPayloads);
+        onClose();
+        toast.success(`${count} parcelas registradas`);
       } else {
         await addTransaction(payload);
         onClose();
@@ -496,6 +510,33 @@ function NewTransactionForm({
               </button>
             </div>
           </div>
+
+          {!isEditing && paymentMethod === "CREDIT" && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="tx-installments">Parcelas</Label>
+                {installments > 1 && parsedCents > 0 && (
+                  <span className="text-xs font-medium text-text-secondary tabular-nums">
+                    {installments}x de {formatCents(Math.floor(parsedCents / installments))}
+                  </span>
+                )}
+              </div>
+              <Select
+                id="tx-installments"
+                value={String(installments)}
+                onChange={(e) =>
+                  setValue("installments", Number(e.target.value) || 1)
+                }
+                options={Array.from({ length: 24 }, (_, idx) => {
+                  const n = idx + 1;
+                  return {
+                    value: String(n),
+                    label: n === 1 ? "À vista (1x)" : `${n}x parcelado`,
+                  };
+                })}
+              />
+            </div>
+          )}
 
           {/* Third-party selector */}
           <div className="flex flex-col gap-2">
