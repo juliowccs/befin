@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type {
   BankRecord,
+  DistributionTemplateRecord,
   EnvelopeRecord,
   ReconciliationRecord,
   ThirdPartyRecord,
@@ -38,6 +39,7 @@ function createMemoryDatabase(seed?: {
   third_parties?: ThirdPartyRecord[];
   transactions?: TransactionRecord[];
   reconciliations?: ReconciliationRecord[];
+  distribution_templates?: DistributionTemplateRecord[];
 }): SyncDatabaseLike {
   return {
     banks: createMemoryTable<BankRecord>(seed?.banks),
@@ -46,6 +48,9 @@ function createMemoryDatabase(seed?: {
     transactions: createMemoryTable<TransactionRecord>(seed?.transactions),
     reconciliations: createMemoryTable<ReconciliationRecord>(
       seed?.reconciliations,
+    ),
+    distribution_templates: createMemoryTable<DistributionTemplateRecord>(
+      seed?.distribution_templates,
     ),
     async runInTransaction(fn) {
       return fn();
@@ -378,5 +383,47 @@ describe("Sync Engine: applyRemoteChangesToDb (Last-Write-Wins)", () => {
       ],
     });
     expect((await targetDb.transactions.get("tx-bank-tr"))?.to_bank_id).toBe("bank-2");
+  });
+
+  it("collects and applies distribution_templates including items_json parsing", async () => {
+    const db = createMemoryDatabase({
+      distribution_templates: [
+        {
+          id: "tpl-1",
+          name: "Salário",
+          mode: "PERCENTAGE",
+          items: [{ envelope_id: "env-1", value: 50 }],
+          updated_at: 4000,
+          deleted_at: null,
+        },
+      ],
+    });
+
+    const collected = await collectLocalChanges(db, 0);
+    expect(collected.changes.distribution_templates).toHaveLength(1);
+    expect(
+      syncPayloadSchema.safeParse({
+        last_synced_at: 0,
+        changes: collected.changes,
+      }).success,
+    ).toBe(true);
+
+    const targetDb = createMemoryDatabase();
+    await applyRemoteChangesToDb(targetDb, {
+      distribution_templates: [
+        {
+          id: "tpl-1",
+          user_id: "user-1",
+          name: "Salário",
+          mode: "PERCENTAGE",
+          items_json: JSON.stringify([{ envelope_id: "env-1", value: 50 }]),
+          updated_at: 4000,
+          deleted_at: null,
+        },
+      ],
+    });
+
+    const saved = await targetDb.distribution_templates?.get("tpl-1");
+    expect(saved?.items).toEqual([{ envelope_id: "env-1", value: 50 }]);
   });
 });

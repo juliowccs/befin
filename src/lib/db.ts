@@ -3,6 +3,9 @@ import { v7 as uuidv7 } from "uuid";
 import {
   type BankRecord,
   type DistributionAllocation,
+  type DistributionTemplateItem,
+  type DistributionTemplateMode,
+  type DistributionTemplateRecord,
   type EnvelopeColor,
   type EnvelopeRecord,
   type NewTransactionInput,
@@ -19,6 +22,7 @@ export class BefinDatabase extends Dexie {
   third_parties!: Table<ThirdPartyRecord, string>;
   transactions!: Table<TransactionRecord, string>;
   reconciliations!: Table<ReconciliationRecord, string>;
+  distribution_templates!: Table<DistributionTemplateRecord, string>;
 
   constructor() {
     super("befin_local_db");
@@ -37,6 +41,15 @@ export class BefinDatabase extends Dexie {
       transactions:
         "id, type, date, status, payment_method, from_envelope_id, to_envelope_id, third_party_id, bank_id, to_bank_id, updated_at, deleted_at",
       reconciliations: "id, date, updated_at, deleted_at",
+    });
+    this.version(3).stores({
+      banks: "id, name, updated_at, deleted_at",
+      envelopes: "id, name, is_emergency_fund, updated_at, deleted_at",
+      third_parties: "id, name, updated_at, deleted_at",
+      transactions:
+        "id, type, date, status, payment_method, from_envelope_id, to_envelope_id, third_party_id, bank_id, to_bank_id, updated_at, deleted_at",
+      reconciliations: "id, date, updated_at, deleted_at",
+      distribution_templates: "id, name, updated_at, deleted_at",
     });
   }
 }
@@ -314,6 +327,41 @@ export async function distributeFreeBalanceInDb(params: {
   });
 
   return addTransactionsBulk(transfers);
+}
+
+/* ── Distribution Templates CRUD ─────────────────────────────── */
+
+export async function addDistributionTemplate(input: {
+  name: string;
+  mode: DistributionTemplateMode;
+  items: DistributionTemplateItem[];
+}): Promise<DistributionTemplateRecord> {
+  const record: DistributionTemplateRecord = {
+    id: generateId(),
+    name: input.name.trim(),
+    mode: input.mode,
+    items: input.items.map((item) => ({
+      envelope_id: item.envelope_id,
+      value:
+        input.mode === "FIXED"
+          ? Math.max(0, Math.trunc(item.value))
+          : Math.max(0, Number(item.value)),
+    })),
+    updated_at: Date.now(),
+    deleted_at: null,
+  };
+  await db.distribution_templates.add(record);
+  notifyLocalMutation();
+  return record;
+}
+
+export async function deleteDistributionTemplate(id: string): Promise<void> {
+  const now = Date.now();
+  await db.distribution_templates.update(id, {
+    deleted_at: now,
+    updated_at: now,
+  });
+  notifyLocalMutation();
 }
 
 /* ── Reconciliations ─────────────────────────────────────────── */
@@ -615,17 +663,21 @@ export async function seedDefaultDataIfEmpty(): Promise<void> {
 export async function clearAllLocalData(): Promise<void> {
   await db.transaction(
     "rw",
-    db.banks,
-    db.envelopes,
-    db.third_parties,
-    db.transactions,
-    db.reconciliations,
+    [
+      db.banks,
+      db.envelopes,
+      db.third_parties,
+      db.transactions,
+      db.reconciliations,
+      db.distribution_templates,
+    ],
     async () => {
       await db.banks.clear();
       await db.envelopes.clear();
       await db.third_parties.clear();
       await db.transactions.clear();
       await db.reconciliations.clear();
+      await db.distribution_templates.clear();
     }
   );
   if (typeof window !== "undefined") {

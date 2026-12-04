@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getTursoDb } from "@/src/db/client";
 import {
   banks,
+  distributionTemplates,
   envelopes,
   reconciliations,
   thirdParties,
@@ -237,6 +238,34 @@ export async function POST(req: Request) {
             ),
           });
       }
+
+      for (const row of changes.distribution_templates ?? []) {
+        await tx
+          .insert(distributionTemplates)
+          .values({
+            id: row.id,
+            user_id: userId,
+            name: row.name,
+            mode: row.mode,
+            items_json: JSON.stringify(row.items),
+            updated_at: row.updated_at,
+            deleted_at: row.deleted_at ?? null,
+          })
+          .onConflictDoUpdate({
+            target: distributionTemplates.id,
+            set: {
+              name: sql`excluded.name`,
+              mode: sql`excluded.mode`,
+              items_json: sql`excluded.items_json`,
+              updated_at: sql`excluded.updated_at`,
+              deleted_at: sql`excluded.deleted_at`,
+            },
+            setWhere: and(
+              eq(distributionTemplates.user_id, userId),
+              sql`excluded.updated_at > ${distributionTemplates.updated_at}`,
+            ),
+          });
+      }
     });
 
     const [
@@ -245,6 +274,7 @@ export async function POST(req: Request) {
       remoteThirdParties,
       remoteTransactions,
       remoteReconciliations,
+      remoteDistributionTemplates,
     ] = await Promise.all([
       db
         .select()
@@ -286,6 +316,15 @@ export async function POST(req: Request) {
             gt(reconciliations.updated_at, lastSyncedAt),
           ),
         ),
+      db
+        .select()
+        .from(distributionTemplates)
+        .where(
+          and(
+            eq(distributionTemplates.user_id, userId),
+            gt(distributionTemplates.updated_at, lastSyncedAt),
+          ),
+        ),
     ]);
 
     return NextResponse.json({
@@ -296,6 +335,7 @@ export async function POST(req: Request) {
         third_parties: remoteThirdParties,
         transactions: remoteTransactions,
         reconciliations: remoteReconciliations,
+        distribution_templates: remoteDistributionTemplates,
       },
     });
   } catch (error) {

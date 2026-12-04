@@ -1,5 +1,11 @@
 import { distributeByPercentages } from "./money";
 
+export type {
+  DistributionTemplateItem,
+  DistributionTemplateMode,
+  DistributionTemplateRecord,
+} from "./distribution-templates";
+
 export type TransactionType = "INCOME" | "EXPENSE" | "TRANSFER";
 export type PaymentMethod = "PIX_DEBIT" | "CREDIT";
 export type TransactionStatus = "PAID" | "PENDING";

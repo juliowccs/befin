@@ -169,3 +169,23 @@ export const reconciliations = sqliteTable(
     index("reconciliations_user_updated_idx").on(t.user_id, t.updated_at),
   ],
 );
+
+export const distributionTemplates = sqliteTable(
+  "distribution_templates",
+  {
+    id: text("id").primaryKey(),
+    user_id: text("user_id").notNull(),
+    name: text("name").notNull(),
+    mode: text("mode", { enum: ["FIXED", "PERCENTAGE"] }).notNull(),
+    items_json: text("items_json").notNull(),
+    updated_at: integer("updated_at").notNull(),
+    deleted_at: integer("deleted_at"),
+  },
+  (t) => [
+    index("distribution_templates_updated_at_idx").on(t.updated_at),
+    index("distribution_templates_user_updated_idx").on(
+      t.user_id,
+      t.updated_at,
+    ),
+  ],
+);

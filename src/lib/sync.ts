@@ -1,6 +1,8 @@
 import { BefinDatabase, db } from "./db";
 import type {
   BankRecord,
+  DistributionTemplateItem,
+  DistributionTemplateRecord,
   EnvelopeRecord,
   ReconciliationRecord,
   ThirdPartyRecord,
@@ -38,6 +40,7 @@ export interface SyncDatabaseLike {
   third_parties: SyncTableLike<ThirdPartyRecord>;
   transactions: SyncTableLike<TransactionRecord>;
   reconciliations: SyncTableLike<ReconciliationRecord>;
+  distribution_templates?: SyncTableLike<DistributionTemplateRecord>;
   runInTransaction?: <T>(fn: () => Promise<T>) => Promise<T>;
 }
 
@@ -65,12 +68,20 @@ export interface RemoteReconciliationRow
   notes?: string | null;
 }
 
+export interface RemoteDistributionTemplateRow
+  extends Omit<DistributionTemplateRecord, "items"> {
+  user_id?: string;
+  items?: DistributionTemplateItem[];
+  items_json?: string;
+}
+
 export interface RemoteSyncChanges {
   banks?: RemoteBankRow[];
   envelopes?: RemoteEnvelopeRow[];
   third_parties?: RemoteThirdPartyRow[];
   transactions?: RemoteTransactionRow[];
   reconciliations?: RemoteReconciliationRow[];
+  distribution_templates?: RemoteDistributionTemplateRow[];
 }
 
 export interface SyncResponsePayload {
@@ -189,12 +200,16 @@ export async function collectLocalChanges(
     allThirdParties,
     allTransactions,
     allReconciliations,
+    allTemplates,
   ] = await Promise.all([
     database.banks.toArray(),
     database.envelopes.toArray(),
     database.third_parties.toArray(),
     database.transactions.toArray(),
     database.reconciliations.toArray(),
+    database.distribution_templates
+      ? database.distribution_templates.toArray()
+      : Promise.resolve([] as DistributionTemplateRecord[]),
   ]);
 
   const banksBatch = selectBatch(allBanks, sinceTimestamp);
@@ -202,6 +217,7 @@ export async function collectLocalChanges(
   const thirdPartiesBatch = selectBatch(allThirdParties, sinceTimestamp);
   const transactionsBatch = selectBatch(allTransactions, sinceTimestamp);
   const reconciliationsBatch = selectBatch(allReconciliations, sinceTimestamp);
+  const templatesBatch = selectBatch(allTemplates, sinceTimestamp);
 
   const changes: SyncChanges = {};
 
@@ -269,12 +285,30 @@ export async function collectLocalChanges(
     }));
   }
 
+  if (templatesBatch.items.length > 0) {
+    changes.distribution_templates = templatesBatch.items.map((row) => ({
+      id: row.id,
+      name: row.name.trim().slice(0, 80),
+      mode: row.mode,
+      items: row.items.map((item) => ({
+        envelope_id: item.envelope_id,
+        value:
+          row.mode === "FIXED"
+            ? Math.max(0, Math.trunc(item.value))
+            : Math.max(0, Number(item.value)),
+      })),
+      updated_at: Math.trunc(row.updated_at),
+      deleted_at: row.deleted_at ?? null,
+    }));
+  }
+
   const batches = [
     banksBatch,
     envelopesBatch,
     thirdPartiesBatch,
     transactionsBatch,
     reconciliationsBatch,
+    templatesBatch,
   ];
   const hasMore = batches.some((b) => b.hasMore);
   const truncatedCutoffs = batches
@@ -306,11 +340,14 @@ async function runInRwTransaction<T>(
   if (database instanceof BefinDatabase) {
     return database.transaction(
       "rw",
-      database.banks,
-      database.envelopes,
-      database.third_parties,
-      database.transactions,
-      database.reconciliations,
+      [
+        database.banks,
+        database.envelopes,
+        database.third_parties,
+        database.transactions,
+        database.reconciliations,
+        database.distribution_templates,
+      ],
       fn,
     );
   }
@@ -425,12 +462,41 @@ export async function applyRemoteChangesToDb(
       }),
     );
 
+    const tplRes = database.distribution_templates
+      ? await upsertLwwBatch(
+          database.distribution_templates,
+          remoteChanges.distribution_templates,
+          (row): DistributionTemplateRecord => {
+            let parsedItems: DistributionTemplateItem[] = [];
+            if (Array.isArray(row.items)) {
+              parsedItems = row.items;
+            } else if (typeof row.items_json === "string") {
+              try {
+                const raw = JSON.parse(row.items_json);
+                if (Array.isArray(raw)) parsedItems = raw;
+              } catch {
+                parsedItems = [];
+              }
+            }
+            return {
+              id: row.id,
+              name: row.name,
+              mode: row.mode,
+              items: parsedItems,
+              updated_at: row.updated_at,
+              deleted_at: row.deleted_at ?? null,
+            };
+          },
+        )
+      : { maxUpdatedAt: 0, appliedCount: 0 };
+
     const maxRemoteUpdatedAt = Math.max(
       bankRes.maxUpdatedAt,
       envRes.maxUpdatedAt,
       tpRes.maxUpdatedAt,
       txRes.maxUpdatedAt,
       recRes.maxUpdatedAt,
+      tplRes.maxUpdatedAt,
     );
 
     const appliedCount =
@@ -438,7 +504,8 @@ export async function applyRemoteChangesToDb(
       envRes.appliedCount +
       tpRes.appliedCount +
       txRes.appliedCount +
-      recRes.appliedCount;
+      recRes.appliedCount +
+      tplRes.appliedCount;
 
     return { maxRemoteUpdatedAt, appliedCount };
   });
