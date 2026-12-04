@@ -42,6 +42,11 @@ export interface ThirdPartyRecord {
   deleted_at?: number | null;
 }
 
+export interface TransactionEditEntry {
+  edited_at: number;
+  summary?: string;
+}
+
 export interface TransactionRecord {
   id: string;
   type: TransactionType;
@@ -58,6 +63,8 @@ export interface TransactionRecord {
   installment_group_id?: string | null;
   installment_number?: number | null;
   installment_total?: number | null;
+  created_at?: number | null;
+  edit_history?: TransactionEditEntry[] | null;
   updated_at: number;
   deleted_at?: number | null;
 }
@@ -103,7 +110,7 @@ export interface DistributionAllocation {
 
 export type NewTransactionInput = Omit<
   TransactionRecord,
-  "id" | "updated_at" | "deleted_at"
+  "id" | "updated_at" | "deleted_at" | "created_at" | "edit_history"
 >;
 
 /**

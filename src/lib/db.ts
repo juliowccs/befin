@@ -15,6 +15,7 @@ import {
   createDistributionTransfers,
   isActive,
 } from "./ledger";
+import { appendTransactionEditHistory } from "./transaction-audit";
 
 export class BefinDatabase extends Dexie {
   banks!: Table<BankRecord, string>;
@@ -233,16 +234,19 @@ export async function deleteThirdParty(id: string): Promise<void> {
 export async function addTransaction(
   input: NewTransactionInput
 ): Promise<TransactionRecord> {
+  const now = Date.now();
   const record: TransactionRecord = {
     ...input,
     to_bank_id: input.to_bank_id ?? null,
     installment_group_id: input.installment_group_id ?? null,
     installment_number: input.installment_number ?? null,
     installment_total: input.installment_total ?? null,
+    created_at: now,
+    edit_history: [],
     id: generateId(),
     amount_cents: Math.trunc(input.amount_cents),
     description: input.description.trim(),
-    updated_at: Date.now(),
+    updated_at: now,
     deleted_at: null,
   };
   await db.transactions.add(record);
@@ -261,6 +265,8 @@ export async function addTransactionsBulk(
     installment_group_id: input.installment_group_id ?? null,
     installment_number: input.installment_number ?? null,
     installment_total: input.installment_total ?? null,
+    created_at: now + idx,
+    edit_history: [],
     id: generateId(),
     amount_cents: Math.trunc(input.amount_cents),
     description: input.description.trim(),
@@ -276,12 +282,23 @@ export async function updateTransaction(
   id: string,
   input: NewTransactionInput
 ): Promise<void> {
+  const now = Date.now();
+  const existing = await db.transactions.get(id);
+  const audit = existing
+    ? appendTransactionEditHistory(existing, input, now)
+    : { created_at: now, edit_history: [{ edited_at: now, summary: "Atualizado" }] };
+
   await db.transactions.update(id, {
     ...input,
     to_bank_id: input.to_bank_id ?? null,
+    installment_group_id: input.installment_group_id ?? null,
+    installment_number: input.installment_number ?? null,
+    installment_total: input.installment_total ?? null,
+    created_at: audit.created_at,
+    edit_history: audit.edit_history,
     amount_cents: Math.trunc(input.amount_cents),
     description: input.description.trim(),
-    updated_at: Date.now(),
+    updated_at: now,
   });
   notifyLocalMutation();
 }

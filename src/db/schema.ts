@@ -144,6 +144,8 @@ export const transactions = sqliteTable(
     installment_group_id: text("installment_group_id"),
     installment_number: integer("installment_number"),
     installment_total: integer("installment_total"),
+    created_at: integer("created_at"),
+    edit_history_json: text("edit_history_json"),
     updated_at: integer("updated_at").notNull(),
     deleted_at: integer("deleted_at"),
   },

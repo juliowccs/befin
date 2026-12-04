@@ -51,6 +51,11 @@ export const thirdPartySyncRecordSchema = z.object({
   deleted_at: nullableTimestampSchema,
 });
 
+export const transactionEditEntrySchema = z.object({
+  edited_at: timestampSchema,
+  summary: z.string().trim().max(160).optional(),
+});
+
 export const transactionSyncRecordSchema = z.object({
   id: recordIdSchema,
   type: transactionTypeSchema,
@@ -67,6 +72,8 @@ export const transactionSyncRecordSchema = z.object({
   installment_group_id: nullableIdSchema,
   installment_number: z.number().int().min(1).max(120).nullable().optional(),
   installment_total: z.number().int().min(1).max(120).nullable().optional(),
+  created_at: nullableTimestampSchema,
+  edit_history: z.array(transactionEditEntrySchema).max(20).nullable().optional(),
   updated_at: timestampSchema,
   deleted_at: nullableTimestampSchema,
 });

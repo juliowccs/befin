@@ -181,6 +181,10 @@ export async function POST(req: Request) {
             installment_group_id: row.installment_group_id ?? null,
             installment_number: row.installment_number ?? null,
             installment_total: row.installment_total ?? null,
+            created_at: row.created_at ?? null,
+            edit_history_json: row.edit_history
+              ? JSON.stringify(row.edit_history)
+              : null,
             updated_at: row.updated_at,
             deleted_at: row.deleted_at ?? null,
           })
@@ -201,6 +205,8 @@ export async function POST(req: Request) {
               installment_group_id: sql`excluded.installment_group_id`,
               installment_number: sql`excluded.installment_number`,
               installment_total: sql`excluded.installment_total`,
+              created_at: sql`excluded.created_at`,
+              edit_history_json: sql`excluded.edit_history_json`,
               updated_at: sql`excluded.updated_at`,
               deleted_at: sql`excluded.deleted_at`,
             },
