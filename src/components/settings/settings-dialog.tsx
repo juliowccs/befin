@@ -10,6 +10,7 @@ import {
   ArrowCounterClockwise,
   ArrowsClockwise,
   Bank,
+  Bell,
   Check,
   Copy,
   Database,
@@ -50,6 +51,12 @@ import {
 } from "@/lib/db";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
+import {
+  getLocalAlertsConfig,
+  getServerLocalAlertsConfig,
+  saveLocalAlertsConfig,
+  subscribeLocalAlertsConfig,
+} from "@/lib/local-alerts";
 import { formatCentsDecimal, parseCentsInput } from "@/lib/money";
 import {
   buildWhatsAppShareUrl,
@@ -156,6 +163,34 @@ export function SettingsDialog({
   });
 
   const [confirmClear, setConfirmClear] = React.useState(false);
+
+  const alertsConfig = React.useSyncExternalStore(
+    subscribeLocalAlertsConfig,
+    getLocalAlertsConfig,
+    getServerLocalAlertsConfig,
+  );
+  const [notifPermission, setNotifPermission] = React.useState<string>(() =>
+    typeof Notification !== "undefined" ? Notification.permission : "unsupported",
+  );
+
+  const handleRequestNotifications = async () => {
+    if (typeof Notification === "undefined") {
+      toast.error("Este navegador não suporta notificações locais.");
+      return;
+    }
+    try {
+      const result = await Notification.requestPermission();
+      setNotifPermission(result);
+      if (result === "granted") {
+        saveLocalAlertsConfig({ enabled: true, lastNotifiedDate: null });
+        toast.success("Notificações locais ativadas!");
+      } else {
+        toast.info("Permissão de notificação não concedida.");
+      }
+    } catch {
+      toast.error("Não foi possível solicitar permissão.");
+    }
+  };
 
   const handleAddBank = async (values: BankFormValues) => {
     await addBank({
@@ -863,6 +898,115 @@ export function SettingsDialog({
                 </Link>
               </div>
             )}
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Bell size={20} weight="duotone" className="shrink-0 text-primary" />
+                <div>
+                  <p className="text-sm font-semibold text-primary">
+                    Alertas locais &amp; Fatura (PWA)
+                  </p>
+                  <p className="text-xs text-text-secondary">
+                    Disparam ao abrir o app até 3 dias antes do fechamento ou vencimento.
+                  </p>
+                </div>
+              </div>
+              <Badge variant={alertsConfig.enabled ? "sage" : "outline"}>
+                {alertsConfig.enabled ? "Ativo" : "Pausado"}
+              </Badge>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="alerts-close-day">Dia de fechamento (1-31)</Label>
+                <Input
+                  id="alerts-close-day"
+                  type="number"
+                  min={1}
+                  max={31}
+                  placeholder="Ex: 5"
+                  value={alertsConfig.invoiceCloseDay ?? ""}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw ? Number(raw) : null;
+                    saveLocalAlertsConfig({
+                      invoiceCloseDay:
+                        parsed !== null && Number.isFinite(parsed)
+                          ? parsed
+                          : null,
+                    });
+                  }}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="alerts-due-day">Dia de vencimento (1-31)</Label>
+                <Input
+                  id="alerts-due-day"
+                  type="number"
+                  min={1}
+                  max={31}
+                  placeholder="Ex: 12"
+                  value={alertsConfig.invoiceDueDay ?? ""}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    const parsed = raw ? Number(raw) : null;
+                    saveLocalAlertsConfig({
+                      invoiceDueDay:
+                        parsed !== null && Number.isFinite(parsed)
+                          ? parsed
+                          : null,
+                    });
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-primary cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={alertsConfig.notifyThirdParties}
+                  onChange={(e) =>
+                    saveLocalAlertsConfig({
+                      notifyThirdParties: e.target.checked,
+                    })
+                  }
+                  className="h-4 w-4 rounded border-border-subtle accent-primary cursor-pointer"
+                />
+                Lembrar de cobrar terceiros pendentes
+              </label>
+
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    saveLocalAlertsConfig({ enabled: !alertsConfig.enabled })
+                  }
+                >
+                  {alertsConfig.enabled ? "Pausar alertas" : "Reativar alertas"}
+                </Button>
+                {notifPermission !== "unsupported" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={notifPermission === "granted"}
+                    onClick={() => void handleRequestNotifications()}
+                  >
+                    <Bell size={14} weight="bold" />
+                    {notifPermission === "granted"
+                      ? "Notificações permitidas"
+                      : notifPermission === "denied"
+                        ? "Permissão bloqueada"
+                        : "Permitir notificação"}
+                  </Button>
+                )}
+              </div>
+            </div>
           </div>
 
           <div className="rounded-2xl bg-surface-lavender p-4 text-sm text-primary">

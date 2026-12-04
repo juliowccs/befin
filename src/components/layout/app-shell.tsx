@@ -17,6 +17,7 @@ import {
   Scales,
 } from "@phosphor-icons/react";
 import { BefinMark, BefinWordmark } from "@/components/brand/befin-logo";
+import { LocalAlertsBanner } from "@/components/pwa/local-alerts-banner";
 import { PwaProvider } from "@/components/pwa/pwa-provider";
 import type { SettingsTab } from "@/components/settings/settings-dialog";
 import type { NewTransactionPreset } from "@/components/transactions/new-transaction-dialog";
@@ -323,6 +324,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Main Page Area */}
         <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 pt-5 pb-36 sm:px-6 sm:pt-7 lg:px-10 lg:py-9">
+          <LocalAlertsBanner />
           <motion.div
             key={pathname}
             initial={{ opacity: 0, y: 6 }}
