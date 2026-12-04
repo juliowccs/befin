@@ -33,13 +33,14 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useBefinData } from "@/hooks/use-befin-data";
+import { usePrivacyMode } from "@/hooks/use-privacy-mode";
 import { deleteTransaction, settleTransactionsInDb } from "@/lib/db";
 import { getEnvelopeColorStyle, getEnvelopeIcon } from "@/lib/envelope-styles";
-import { formatCents } from "@/lib/money";
 import { staggerContainer, staggerItem } from "@/lib/motion";
 
 export default function InicioPage() {
   const { openNewTransaction, openSettings } = useAppShell();
+  const { formatPrivateCents } = usePrivacyMode();
   const { isLoading, banks, envelopes, thirdParties, transactions, snapshot } =
     useBefinData();
 
@@ -143,12 +144,12 @@ export default function InicioPage() {
                   </span>
                 </div>
                 <p className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-primary tabular-nums">
-                  {formatCents(snapshot.freeBalanceCents)}
+                  {formatPrivateCents(snapshot.freeBalanceCents)}
                 </p>
                 <p className="text-xs sm:text-sm text-text-secondary">
                   Patrimônio líquido alocado + livre:{" "}
                   <strong className="text-primary tabular-nums">
-                    {formatCents(netWorthCents)}
+                    {formatPrivateCents(netWorthCents)}
                   </strong>
                 </p>
               </div>
@@ -189,7 +190,7 @@ export default function InicioPage() {
               <div>
                 <CardDescription>Total nas Caixinhas</CardDescription>
                 <CardTitle className="mt-0.5 text-2xl sm:text-3xl tabular-nums">
-                  {formatCents(snapshot.totalEnvelopesCents)}
+                  {formatPrivateCents(snapshot.totalEnvelopesCents)}
                 </CardTitle>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -228,7 +229,7 @@ export default function InicioPage() {
                   Crédito A Pagar
                 </p>
                 <p className="mt-1 font-display text-2xl font-bold text-amber-text tabular-nums">
-                  {formatCents(snapshot.creditPayableCents)}
+                  {formatPrivateCents(snapshot.creditPayableCents)}
                 </p>
               </div>
               <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-bg text-amber-text">
@@ -262,7 +263,7 @@ export default function InicioPage() {
                   A Receber de Terceiros
                 </p>
                 <p className="mt-1 font-display text-2xl font-bold text-mauve-text tabular-nums">
-                  {formatCents(snapshot.thirdPartyReceivableCents)}
+                  {formatPrivateCents(snapshot.thirdPartyReceivableCents)}
                 </p>
               </div>
               <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-mauve-bg text-mauve-text">
@@ -292,7 +293,7 @@ export default function InicioPage() {
                       variant="mauve"
                       className="tabular-nums"
                     >
-                      {person.name}: {formatCents(amountCents)}
+                      {person.name}: {formatPrivateCents(amountCents)}
                     </Badge>
                   ))}
                 </div>
@@ -382,7 +383,7 @@ export default function InicioPage() {
                           balance < 0 ? "text-coral-text" : "text-primary"
                         }`}
                       >
-                        {formatCents(balance)}
+                        {formatPrivateCents(balance)}
                       </p>
                     </div>
 
@@ -448,12 +449,12 @@ export default function InicioPage() {
                     </span>
                   </div>
                   <p className="font-display text-3xl font-bold tracking-tight text-primary tabular-nums">
-                    {formatCents(snapshot.freeBalanceCents)}
+                    {formatPrivateCents(snapshot.freeBalanceCents)}
                   </p>
                   <p className="text-xs text-text-secondary">
                     Patrimônio líquido alocado + livre:{" "}
                     <strong className="text-primary tabular-nums">
-                      {formatCents(netWorthCents)}
+                      {formatPrivateCents(netWorthCents)}
                     </strong>
                   </p>
                 </div>
