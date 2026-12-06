@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { ArrowLeft, Funnel, ShieldCheck } from "@phosphor-icons/react";
 import { TransactionDetailDrawer } from "@/components/transactions/transaction-detail-drawer";
 import { TransactionRow } from "@/components/transactions/transaction-row";
+import { DateRangeFilter } from "@/components/transactions/date-range-filter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,7 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Select, type SelectOptionItem } from "@/components/ui/select";
+import { MultiSelect, type MultiSelectOption } from "@/components/ui/multi-select";
 import { useBefinData } from "@/hooks/use-befin-data";
 import { usePrivacyMode } from "@/hooks/use-privacy-mode";
 import { getEnvelopeColorStyle, getEnvelopeIcon } from "@/lib/envelope-styles";
@@ -25,8 +26,7 @@ import {
   type TransactionType,
 } from "@/lib/ledger";
 
-const TYPE_OPTIONS: SelectOptionItem[] = [
-  { value: "ALL", label: "Todos os tipos" },
+const TYPE_OPTIONS: MultiSelectOption[] = [
   { value: "INCOME", label: "Entradas" },
   { value: "EXPENSE", label: "Saídas" },
   { value: "TRANSFER", label: "Transferências" },
@@ -50,10 +50,9 @@ export default function CaixinhaExtratoPage() {
   const { isLoading, banks, envelopes, thirdParties, transactions, snapshot } =
     useBefinData();
 
-  const [monthFilter, setMonthFilter] = React.useState<string>("ALL");
-  const [typeFilter, setTypeFilter] = React.useState<"ALL" | TransactionType>(
-    "ALL"
-  );
+  const [startDate, setStartDate] = React.useState<string>("");
+  const [endDate, setEndDate] = React.useState<string>("");
+  const [typeFilter, setTypeFilter] = React.useState<TransactionType[]>([]);
   const [detailTransactions, setDetailTransactions] = React.useState<
     TransactionRecord[]
   >([]);
@@ -84,27 +83,14 @@ export default function CaixinhaExtratoPage() {
     [transactions, envelopeId]
   );
 
-  const monthOptions = React.useMemo<SelectOptionItem[]>(() => {
-    const months = Array.from(
-      new Set(allEnvelopeTransactions.map((tx) => tx.date.slice(0, 7)))
-    ).sort((a, b) => b.localeCompare(a));
-
-    return [
-      { value: "ALL", label: "Todos os meses" },
-      ...months.map((m) => ({
-        value: m,
-        label: formatMonthLabel(m),
-      })),
-    ];
-  }, [allEnvelopeTransactions]);
-
   const filteredTransactions = React.useMemo(
     () =>
       filterEnvelopeTransactions(transactions, envelopeId, {
-        month: monthFilter,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
         type: typeFilter,
       }),
-    [transactions, envelopeId, monthFilter, typeFilter]
+    [transactions, envelopeId, startDate, endDate, typeFilter]
   );
 
   const handleOpenDetail = (tx: TransactionRecord) => {
@@ -208,21 +194,21 @@ export default function CaixinhaExtratoPage() {
 
           <div className="flex flex-wrap items-center gap-2">
             <Funnel className="h-4 w-4 text-text-muted hidden sm:block" />
-            <div className="w-44">
-              <Select
-                value={monthFilter}
-                onChange={(e) => setMonthFilter(e.target.value)}
-                options={monthOptions}
-                aria-label="Filtrar por mês"
-              />
-            </div>
-            <div className="w-44">
-              <Select
-                value={typeFilter}
-                onChange={(e) =>
-                  setTypeFilter(e.target.value as "ALL" | TransactionType)
-                }
+            <DateRangeFilter
+              startDate={startDate}
+              endDate={endDate}
+              onChange={(nextStart, nextEnd) => {
+                setStartDate(nextStart);
+                setEndDate(nextEnd);
+              }}
+              className="w-full sm:w-auto sm:min-w-[300px]"
+            />
+            <div className="w-full sm:w-44">
+              <MultiSelect
+                values={typeFilter}
+                onChange={(vals) => setTypeFilter(vals as TransactionType[])}
                 options={TYPE_OPTIONS}
+                placeholder="Todos os tipos"
                 aria-label="Filtrar por tipo"
               />
             </div>

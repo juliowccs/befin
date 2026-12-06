@@ -18,6 +18,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { TransactionRow } from "@/components/transactions/transaction-row";
+import { DateRangeFilter } from "@/components/transactions/date-range-filter";
 
 const NewTransactionDialog = dynamic(
   () =>
@@ -43,7 +44,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Select, type SelectOptionItem } from "@/components/ui/select";
+import { MultiSelect, type MultiSelectOption } from "@/components/ui/multi-select";
 import { getEnvelopeColorStyle, getEnvelopeIcon } from "@/lib/envelope-styles";
 import { Wallet } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
@@ -88,24 +89,23 @@ export default function ExtratoPage() {
 function ExtratoContent() {
   const searchParams = useSearchParams();
   const initialStatusParam = searchParams.get("status");
-  const initialStatus: "ALL" | TransactionStatus =
+  const initialStatus: TransactionStatus[] =
     initialStatusParam === "PENDING" || initialStatusParam === "PAID"
-      ? initialStatusParam
-      : "ALL";
+      ? [initialStatusParam]
+      : [];
 
   const { isLoading, banks, envelopes, thirdParties, transactions, snapshot } =
     useBefinData();
   const { formatPrivateCents } = usePrivacyMode();
 
   const [searchQuery, setSearchQuery] = React.useState("");
-  const [typeFilter, setTypeFilter] = React.useState<"ALL" | TransactionType>(
-    "ALL"
-  );
-  const [statusFilter, setStatusFilter] = React.useState<
-    "ALL" | TransactionStatus
-  >(initialStatus);
-  const [envelopeFilter, setEnvelopeFilter] = React.useState<string>("ALL");
+  const [typeFilter, setTypeFilter] = React.useState<TransactionType[]>([]);
+  const [statusFilter, setStatusFilter] =
+    React.useState<TransactionStatus[]>(initialStatus);
+  const [envelopeFilter, setEnvelopeFilter] = React.useState<string[]>([]);
   const [thirdPartyFilter, setThirdPartyFilter] = React.useState<string>("ALL");
+  const [startDate, setStartDate] = React.useState<string>("");
+  const [endDate, setEndDate] = React.useState<string>("");
 
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(
     () => new Set()
@@ -197,19 +197,23 @@ function ExtratoContent() {
     const q = searchQuery.trim().toLowerCase();
     return transactions.filter((tx) => {
       if (q && !tx.description.toLowerCase().includes(q)) return false;
-      if (typeFilter !== "ALL" && tx.type !== typeFilter) return false;
-      if (statusFilter !== "ALL" && tx.status !== statusFilter) return false;
+      if (typeFilter.length > 0 && !typeFilter.includes(tx.type)) return false;
+      if (statusFilter.length > 0 && !statusFilter.includes(tx.status))
+        return false;
+      if (startDate && tx.date < startDate) return false;
+      if (endDate && tx.date > endDate) return false;
 
-      if (envelopeFilter === "__FREE__") {
-        const touchesFree =
+      if (envelopeFilter.length > 0) {
+        const matchesFree =
+          envelopeFilter.includes("__FREE__") &&
           tx.third_party_id == null &&
           (tx.from_envelope_id == null || tx.to_envelope_id == null);
-        if (!touchesFree) return false;
-      } else if (envelopeFilter !== "ALL") {
-        if (
-          tx.from_envelope_id !== envelopeFilter &&
-          tx.to_envelope_id !== envelopeFilter
-        ) {
+        const matchesEnvelope =
+          (tx.from_envelope_id != null &&
+            envelopeFilter.includes(tx.from_envelope_id)) ||
+          (tx.to_envelope_id != null &&
+            envelopeFilter.includes(tx.to_envelope_id));
+        if (!matchesFree && !matchesEnvelope) {
           return false;
         }
       }
@@ -229,6 +233,8 @@ function ExtratoContent() {
     statusFilter,
     envelopeFilter,
     thirdPartyFilter,
+    startDate,
+    endDate,
   ]);
 
   const toggleRangeOrItem = (
@@ -306,10 +312,12 @@ function ExtratoContent() {
 
   const hasActiveFilters =
     searchQuery.trim() !== "" ||
-    typeFilter !== "ALL" ||
-    statusFilter !== "ALL" ||
-    envelopeFilter !== "ALL" ||
-    thirdPartyFilter !== "ALL";
+    typeFilter.length > 0 ||
+    statusFilter.length > 0 ||
+    envelopeFilter.length > 0 ||
+    thirdPartyFilter !== "ALL" ||
+    startDate !== "" ||
+    endDate !== "";
 
   if (isLoading) {
     return <ExtratoSkeleton />;
@@ -471,10 +479,12 @@ function ExtratoContent() {
                 type="button"
                 onClick={() => {
                   setSearchQuery("");
-                  setTypeFilter("ALL");
-                  setStatusFilter("ALL");
-                  setEnvelopeFilter("ALL");
+                  setTypeFilter([]);
+                  setStatusFilter([]);
+                  setEnvelopeFilter([]);
                   setThirdPartyFilter("ALL");
+                  setStartDate("");
+                  setEndDate("");
                 }}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:text-accent cursor-pointer"
               >
@@ -498,37 +508,35 @@ function ExtratoContent() {
               />
             </div>
 
-            <Select
+            <MultiSelect
               aria-label="Filtrar por tipo"
-              value={typeFilter}
-              onChange={(e) =>
-                setTypeFilter(e.target.value as "ALL" | TransactionType)
-              }
-            >
-              <option value="ALL">Todos os tipos</option>
-              <option value="EXPENSE">Gastos</option>
-              <option value="INCOME">Receitas</option>
-              <option value="TRANSFER">Transferências</option>
-            </Select>
-
-            <Select
-              aria-label="Filtrar por status"
-              value={statusFilter}
-              onChange={(e) =>
-                setStatusFilter(e.target.value as "ALL" | TransactionStatus)
-              }
-            >
-              <option value="ALL">Todos os status</option>
-              <option value="PENDING">Em aberto</option>
-              <option value="PAID">Pagos</option>
-            </Select>
-
-            <Select
-              aria-label="Filtrar por caixinha"
-              value={envelopeFilter}
-              onChange={(e) => setEnvelopeFilter(e.target.value)}
+              placeholder="Todos os tipos"
+              values={typeFilter}
+              onChange={(vals) => setTypeFilter(vals as TransactionType[])}
               options={[
-                { value: "ALL", label: "Todas as caixinhas" },
+                { value: "EXPENSE", label: "Gastos" },
+                { value: "INCOME", label: "Receitas" },
+                { value: "TRANSFER", label: "Transferências" },
+              ]}
+            />
+
+            <MultiSelect
+              aria-label="Filtrar por status"
+              placeholder="Todos os status"
+              values={statusFilter}
+              onChange={(vals) => setStatusFilter(vals as TransactionStatus[])}
+              options={[
+                { value: "PENDING", label: "Em aberto" },
+                { value: "PAID", label: "Pagos" },
+              ]}
+            />
+
+            <MultiSelect
+              aria-label="Filtrar por caixinha"
+              placeholder="Todas as caixinhas"
+              values={envelopeFilter}
+              onChange={setEnvelopeFilter}
+              options={[
                 {
                   value: "__FREE__",
                   label: "Saldo Livre",
@@ -538,7 +546,7 @@ function ExtratoContent() {
                     </span>
                   ),
                 },
-                ...envelopes.map((env): SelectOptionItem => {
+                ...envelopes.map((env): MultiSelectOption => {
                   const style = getEnvelopeColorStyle(env.color);
                   const IconComp = getEnvelopeIcon(env.icon);
                   return {
@@ -560,6 +568,16 @@ function ExtratoContent() {
               ]}
             />
           </div>
+
+          <DateRangeFilter
+            startDate={startDate}
+            endDate={endDate}
+            onChange={(nextStart, nextEnd) => {
+              setStartDate(nextStart);
+              setEndDate(nextEnd);
+            }}
+            className="max-w-md"
+          />
 
           {thirdParties.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 pt-1">

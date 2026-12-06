@@ -361,7 +361,9 @@ export function settleTransactions(
 
 export interface EnvelopeTransactionsFilter {
   month?: string; // "YYYY-MM" or "ALL"
-  type?: TransactionType | "ALL";
+  startDate?: string; // "YYYY-MM-DD"
+  endDate?: string; // "YYYY-MM-DD"
+  type?: TransactionType | TransactionType[] | "ALL";
 }
 
 /**
@@ -372,7 +374,7 @@ export function filterEnvelopeTransactions(
   envelopeId: string,
   filter: EnvelopeTransactionsFilter = {}
 ): TransactionRecord[] {
-  const { month = "ALL", type = "ALL" } = filter;
+  const { month = "ALL", startDate, endDate, type = "ALL" } = filter;
 
   return transactions
     .filter((tx) => {
@@ -383,7 +385,17 @@ export function filterEnvelopeTransactions(
       if (month !== "ALL" && !tx.date.startsWith(month)) {
         return false;
       }
-      if (type !== "ALL" && tx.type !== type) {
+      if (startDate && tx.date < startDate) {
+        return false;
+      }
+      if (endDate && tx.date > endDate) {
+        return false;
+      }
+      if (Array.isArray(type)) {
+        if (type.length > 0 && !type.includes(tx.type)) {
+          return false;
+        }
+      } else if (type !== "ALL" && tx.type !== type) {
         return false;
       }
       return true;
