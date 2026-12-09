@@ -7,6 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  ArrowCounterClockwise,
   ArrowsLeftRight,
   ArrowUpRight,
   PencilSimple,
@@ -44,7 +45,13 @@ import {
 import { Label } from "@/components/ui/label";
 import { useBefinData } from "@/hooks/use-befin-data";
 import { usePrivacyMode } from "@/hooks/use-privacy-mode";
-import { addEnvelope, deleteEnvelope, updateEnvelope } from "@/lib/db";
+import {
+  addEnvelope,
+  deleteEnvelope,
+  restoreEnvelope,
+  updateEnvelope,
+} from "@/lib/db";
+import { showUndoDeleteToast } from "@/lib/undo-toast";
 import {
   ENVELOPE_COLOR_LIST,
   ENVELOPE_ICONS,
@@ -58,7 +65,13 @@ import { cn } from "@/lib/utils";
 export default function CaixinhasPage() {
   const { openNewTransaction } = useAppShell();
   const { formatPrivateCents } = usePrivacyMode();
-  const { isLoading, envelopes, transactions, snapshot } = useBefinData();
+  const { isLoading, envelopes, transactions, recentDeletions, snapshot } =
+    useBefinData();
+  const deletedEnvelopesCount = React.useMemo(
+    () =>
+      recentDeletions.filter((item) => item.entityType === "envelope").length,
+    [recentDeletions]
+  );
 
   const [isDistributeOpen, setIsDistributeOpen] = React.useState(false);
   const [distributeSessionKey, setDistributeSessionKey] = React.useState(0);
@@ -67,6 +80,29 @@ export default function CaixinhasPage() {
   const [editingEnvelope, setEditingEnvelope] =
     React.useState<EnvelopeRecord | null>(null);
   const [formSessionKey, setFormSessionKey] = React.useState(0);
+  const [deletingEnvelope, setDeletingEnvelope] =
+    React.useState<EnvelopeRecord | null>(null);
+  const [isDeletingEnvelope, setIsDeletingEnvelope] = React.useState(false);
+  const deleteEnvelopeLockRef = React.useRef(false);
+
+  const handleConfirmDeleteEnvelope = async () => {
+    if (!deletingEnvelope || deleteEnvelopeLockRef.current) return;
+    const target = deletingEnvelope;
+    deleteEnvelopeLockRef.current = true;
+    setIsDeletingEnvelope(true);
+    try {
+      await deleteEnvelope(target.id);
+      setDeletingEnvelope(null);
+      showUndoDeleteToast({
+        message: `Caixinha "${target.name}" excluída`,
+        restoreMessage: `Caixinha "${target.name}" restaurada`,
+        onUndo: () => restoreEnvelope(target.id),
+      });
+    } finally {
+      deleteEnvelopeLockRef.current = false;
+      setIsDeletingEnvelope(false);
+    }
+  };
 
   const openCreateModal = () => {
     setEditingEnvelope(null);
@@ -105,6 +141,14 @@ export default function CaixinhasPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          {deletedEnvelopesCount > 0 && (
+            <Link href="/configuracoes?tab=data#ultimas-exclusoes">
+              <Button variant="ghost" size="sm" className="cursor-pointer">
+                <ArrowCounterClockwise size={15} weight="bold" />
+                Excluídas ({deletedEnvelopesCount})
+              </Button>
+            </Link>
+          )}
           <Button
             variant="secondary"
             size="sm"
@@ -239,12 +283,8 @@ export default function CaixinhasPage() {
                         size="icon-sm"
                         variant="ghost"
                         aria-label={`Excluir ${env.name}`}
-                        onClick={() =>
-                          void deleteEnvelope(env.id).then(() =>
-                            toast.success(`Caixinha "${env.name}" excluída`)
-                          )
-                        }
-                        className="text-coral-text hover:bg-coral-bg/70"
+                        onClick={() => setDeletingEnvelope(env)}
+                        className="text-coral-text hover:bg-coral-bg/70 cursor-pointer"
                       >
                         <Trash size={16} />
                       </Button>
@@ -321,6 +361,48 @@ export default function CaixinhasPage() {
           envelope={editingEnvelope}
           onClose={() => setIsFormOpen(false)}
         />
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deletingEnvelope)}
+        onOpenChange={(open) => {
+          if (!open && !isDeletingEnvelope) setDeletingEnvelope(null);
+        }}
+        className="sm:max-w-md"
+      >
+        <DialogHeader>
+          <div>
+            <DialogTitle>Excluir caixinha?</DialogTitle>
+            <DialogDescription>
+              Tem certeza que deseja excluir{" "}
+              <span className="font-semibold text-primary">
+                {deletingEnvelope?.name}
+              </span>
+              ? As movimentações existentes não serão apagadas e você poderá
+              restaurar a caixinha nas últimas exclusões.
+            </DialogDescription>
+          </div>
+        </DialogHeader>
+        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isDeletingEnvelope}
+            onClick={() => setDeletingEnvelope(null)}
+            className="cursor-pointer"
+          >
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            variant="coral"
+            disabled={isDeletingEnvelope}
+            onClick={() => void handleConfirmDeleteEnvelope()}
+            className="cursor-pointer"
+          >
+            {isDeletingEnvelope ? "Excluindo..." : "Excluir"}
+          </Button>
+        </div>
       </Dialog>
     </div>
   );

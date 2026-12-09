@@ -38,10 +38,12 @@ import { usePrivacyMode } from "@/hooks/use-privacy-mode";
 import {
   applyYieldSurplusToEmergencyFundInDb,
   deleteTransaction,
+  restoreTransaction,
   saveReconciliationInDb,
   settleTransactionsInDb,
   updateBank,
 } from "@/lib/db";
+import { showUndoDeleteToast } from "@/lib/undo-toast";
 import { calculateReconciliation } from "@/lib/ledger";
 import {
   formatCents,
@@ -675,7 +677,11 @@ export default function ConciliarPage() {
                     onRowClick={(item) => setDetailTxId(item.id)}
                     onDelete={(item) =>
                       void deleteTransaction(item.id).then(() =>
-                        toast.success("Movimentação excluída")
+                        showUndoDeleteToast({
+                          message: "Movimentação excluída",
+                          restoreMessage: "Movimentação restaurada",
+                          onUndo: () => restoreTransaction(item.id),
+                        })
                       )
                     }
                   />
@@ -856,7 +862,11 @@ export default function ConciliarPage() {
         banksById={banksById}
         onDelete={(item) =>
           deleteTransaction(item.id).then(() => {
-            toast.success("Movimentação excluída");
+            showUndoDeleteToast({
+              message: "Movimentação excluída",
+              restoreMessage: "Movimentação restaurada",
+              onUndo: () => restoreTransaction(item.id),
+            });
           })
         }
         onSettle={(ids) =>

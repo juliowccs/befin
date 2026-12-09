@@ -50,7 +50,12 @@ import { Wallet } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import { useBefinData } from "@/hooks/use-befin-data";
 import { usePrivacyMode } from "@/hooks/use-privacy-mode";
-import { deleteTransaction, settleTransactionsInDb } from "@/lib/db";
+import {
+  deleteTransaction,
+  restoreTransaction,
+  settleTransactionsInDb,
+} from "@/lib/db";
+import { showUndoDeleteToast } from "@/lib/undo-toast";
 import type {
   TransactionRecord,
   TransactionStatus,
@@ -699,7 +704,11 @@ function ExtratoContent() {
                 }
                 onDelete={(item) =>
                   void deleteTransaction(item.id).then(() =>
-                    toast.success("Movimentação excluída")
+                    showUndoDeleteToast({
+                      message: "Movimentação excluída",
+                      restoreMessage: "Movimentação restaurada",
+                      onUndo: () => restoreTransaction(item.id),
+                    })
                   )
                 }
               />
@@ -823,7 +832,11 @@ function ExtratoContent() {
           }}
           onDelete={(item) =>
             deleteTransaction(item.id).then(() => {
-              toast.success("Movimentação excluída");
+              showUndoDeleteToast({
+                message: "Movimentação excluída",
+                restoreMessage: "Movimentação restaurada",
+                onUndo: () => restoreTransaction(item.id),
+              });
             })
           }
           onSettle={handleSettleIds}

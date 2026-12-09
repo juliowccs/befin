@@ -47,10 +47,18 @@ import {
   deleteBank,
   deleteThirdParty,
   resetDemoData,
+  restoreBank,
+  restoreDeletedEntity,
+  restoreThirdParty,
   todayIsoDate,
   updateBank,
   updateThirdParty,
 } from "@/lib/db";
+import {
+  type RecentDeletionItem,
+  getEntityTypeLabel,
+} from "@/lib/recent-deletions";
+import { showUndoDeleteToast } from "@/lib/undo-toast";
 import {
   type BackupImportMode,
   exportFullBackup,
@@ -101,7 +109,9 @@ export function SettingsDialog({
   const router = useRouter();
   const { data: session } = useSession();
   const { formatPrivateCents } = usePrivacyMode();
-  const { banks, thirdParties, transactions, snapshot } = useBefinData();
+  const { banks, thirdParties, transactions, recentDeletions, snapshot } =
+    useBefinData();
+  const [restoringKey, setRestoringKey] = React.useState<string | null>(null);
   const {
     status: syncStatus,
     lastSyncedAt,
@@ -144,6 +154,9 @@ export function SettingsDialog({
 
   // Banks state & forms
   const [editingBankId, setEditingBankId] = React.useState<string | null>(null);
+  const [confirmingDeleteBankId, setConfirmingDeleteBankId] = React.useState<
+    string | null
+  >(null);
   const addBankForm = useForm<BankFormValues>({
     resolver: zodResolver(bankFormSchema),
     defaultValues: { name: "", balance: "" },
@@ -157,6 +170,8 @@ export function SettingsDialog({
   const [editingPersonId, setEditingPersonId] = React.useState<string | null>(
     null
   );
+  const [confirmingDeletePersonId, setConfirmingDeletePersonId] =
+    React.useState<string | null>(null);
   const addPersonForm = useForm<QuickThirdPartyValues>({
     resolver: zodResolver(quickThirdPartySchema),
     defaultValues: { name: "" },
@@ -589,29 +604,64 @@ export function SettingsDialog({
                           </div>
                         </div>
                         <div className="flex items-center gap-1">
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            aria-label={`Editar ${bank.name}`}
-                            onClick={() => {
-                              setEditingBankId(bank.id);
-                              editBankForm.reset({
-                                name: bank.name,
-                                balance: formatCentsDecimal(bank.balance_cents),
-                              });
-                            }}
-                          >
-                            <PencilSimple size={16} />
-                          </Button>
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            aria-label={`Remover ${bank.name}`}
-                            onClick={() => deleteBank(bank.id)}
-                            className="text-coral-text hover:bg-coral-bg/60"
-                          >
-                            <Trash size={16} />
-                          </Button>
+                          {confirmingDeleteBankId === bank.id ? (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setConfirmingDeleteBankId(null)}
+                                className="cursor-pointer"
+                              >
+                                Cancelar
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="coral"
+                                onClick={() => {
+                                  setConfirmingDeleteBankId(null);
+                                  void deleteBank(bank.id).then(() =>
+                                    showUndoDeleteToast({
+                                      message: `Banco "${bank.name}" removido`,
+                                      restoreMessage: `Banco "${bank.name}" restaurado`,
+                                      onUndo: () => restoreBank(bank.id),
+                                    })
+                                  );
+                                }}
+                                className="cursor-pointer"
+                              >
+                                Confirmar
+                              </Button>
+                            </>
+                          ) : (
+                            <>
+                              <Button
+                                size="icon-sm"
+                                variant="ghost"
+                                aria-label={`Editar ${bank.name}`}
+                                onClick={() => {
+                                  setConfirmingDeleteBankId(null);
+                                  setEditingBankId(bank.id);
+                                  editBankForm.reset({
+                                    name: bank.name,
+                                    balance: formatCentsDecimal(bank.balance_cents),
+                                  });
+                                }}
+                              >
+                                <PencilSimple size={16} />
+                              </Button>
+                              <Button
+                                size="icon-sm"
+                                variant="ghost"
+                                aria-label={`Remover ${bank.name}`}
+                                onClick={() => setConfirmingDeleteBankId(bank.id)}
+                                className="text-coral-text hover:bg-coral-bg/60 cursor-pointer"
+                              >
+                                <Trash size={16} />
+                              </Button>
+                            </>
+                          )}
                         </div>
                       </div>
                     )}
@@ -739,75 +789,108 @@ export function SettingsDialog({
                           </div>
                         </div>
                         <div className="flex items-center gap-1">
-                          {receivable > 0 && personPendingTxs.length > 0 && (
+                          {confirmingDeletePersonId === person.id ? (
                             <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setConfirmingDeletePersonId(null)}
+                                className="cursor-pointer"
+                              >
+                                Cancelar
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="coral"
+                                onClick={() => {
+                                  setConfirmingDeletePersonId(null);
+                                  void deleteThirdParty(person.id).then(() =>
+                                    showUndoDeleteToast({
+                                      message: `"${person.name}" removido`,
+                                      restoreMessage: `"${person.name}" restaurado`,
+                                      onUndo: () => restoreThirdParty(person.id),
+                                    })
+                                  );
+                                }}
+                                className="cursor-pointer"
+                              >
+                                Confirmar
+                              </Button>
+                            </>
+                          ) : (
+                            <>
+                              {receivable > 0 && personPendingTxs.length > 0 && (
+                                <>
+                                  <Button
+                                    size="icon-sm"
+                                    variant="ghost"
+                                    aria-label={`Copiar cobrança de ${person.name}`}
+                                    title="Copiar cobrança"
+                                    onClick={async () => {
+                                      const msg =
+                                        formatThirdPartyBillingMessage(
+                                          personPendingTxs,
+                                        );
+                                      if (!msg) return;
+                                      try {
+                                        await navigator.clipboard.writeText(msg);
+                                        toast.success("Cobrança copiada!");
+                                      } catch {
+                                        toast.error("Não foi possível copiar.");
+                                      }
+                                    }}
+                                  >
+                                    <Copy size={16} />
+                                  </Button>
+                                  <Button
+                                    size="icon-sm"
+                                    variant="ghost"
+                                    aria-label={`Enviar cobrança de ${person.name} no WhatsApp`}
+                                    title="Abrir no WhatsApp"
+                                    onClick={() => {
+                                      const msg =
+                                        formatThirdPartyBillingMessage(
+                                          personPendingTxs,
+                                        );
+                                      if (!msg) return;
+                                      window.open(
+                                        buildWhatsAppShareUrl(msg),
+                                        "_blank",
+                                        "noopener,noreferrer",
+                                      );
+                                    }}
+                                  >
+                                    <WhatsappLogo size={16} />
+                                  </Button>
+                                </>
+                              )}
                               <Button
                                 size="icon-sm"
                                 variant="ghost"
-                                aria-label={`Copiar cobrança de ${person.name}`}
-                                title="Copiar cobrança"
-                                onClick={async () => {
-                                  const msg =
-                                    formatThirdPartyBillingMessage(
-                                      personPendingTxs,
-                                    );
-                                  if (!msg) return;
-                                  try {
-                                    await navigator.clipboard.writeText(msg);
-                                    toast.success("Cobrança copiada!");
-                                  } catch {
-                                    toast.error("Não foi possível copiar.");
-                                  }
+                                aria-label={`Renomear ${person.name}`}
+                                onClick={() => {
+                                  setConfirmingDeletePersonId(null);
+                                  setEditingPersonId(person.id);
+                                  editPersonForm.reset({ name: person.name });
                                 }}
                               >
-                                <Copy size={16} />
+                                <PencilSimple size={16} />
                               </Button>
                               <Button
                                 size="icon-sm"
                                 variant="ghost"
-                                aria-label={`Enviar cobrança de ${person.name} no WhatsApp`}
-                                title="Abrir no WhatsApp"
-                                onClick={() => {
-                                  const msg =
-                                    formatThirdPartyBillingMessage(
-                                      personPendingTxs,
-                                    );
-                                  if (!msg) return;
-                                  window.open(
-                                    buildWhatsAppShareUrl(msg),
-                                    "_blank",
-                                    "noopener,noreferrer",
-                                  );
-                                }}
+                                aria-label={`Remover ${person.name}`}
+                                onClick={() =>
+                                  setConfirmingDeletePersonId(person.id)
+                                }
+                                className="text-coral-text hover:bg-coral-bg/60 cursor-pointer"
                               >
-                                <WhatsappLogo size={16} />
+                                <Trash size={16} />
                               </Button>
                             </>
                           )}
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            aria-label={`Renomear ${person.name}`}
-                            onClick={() => {
-                              setEditingPersonId(person.id);
-                              editPersonForm.reset({ name: person.name });
-                            }}
-                          >
-                            <PencilSimple size={16} />
-                          </Button>
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            aria-label={`Remover ${person.name}`}
-                            onClick={() =>
-                              void deleteThirdParty(person.id).then(() =>
-                                toast.success(`"${person.name}" removido`)
-                              )
-                            }
-                            className="text-coral-text hover:bg-coral-bg/60"
-                          >
-                            <Trash size={16} />
-                          </Button>
                         </div>
                       </>
                     )}
@@ -1246,6 +1329,105 @@ export function SettingsDialog({
                   </Button>
                 </div>
               </div>
+            )}
+          </div>
+
+          <div
+            id="ultimas-exclusoes"
+            className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface p-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <ArrowCounterClockwise
+                  size={20}
+                  weight="duotone"
+                  className="shrink-0 text-primary"
+                />
+                <div>
+                  <p className="text-sm font-semibold text-primary">
+                    Últimas exclusões
+                  </p>
+                  <p className="text-xs text-text-secondary">
+                    Até 10 itens excluídos recentemente podem ser restaurados com um toque.
+                  </p>
+                </div>
+              </div>
+              <Badge variant="outline" className="tabular-nums shrink-0">
+                {recentDeletions.length}/10
+              </Badge>
+            </div>
+
+            {recentDeletions.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-border-subtle p-4 text-center text-xs text-text-secondary">
+                Nenhuma exclusão recente.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {recentDeletions.map((item: RecentDeletionItem) => {
+                  const itemKey = `${item.entityType}:${item.id}`;
+                  const isRestoring = restoringKey === itemKey;
+                  const deletedAtLabel = new Intl.DateTimeFormat("pt-BR", {
+                    day: "2-digit",
+                    month: "2-digit",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  }).format(new Date(item.deletedAt));
+
+                  return (
+                    <li
+                      key={itemKey}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-canvas p-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="outline" className="text-[11px]">
+                            {getEntityTypeLabel(item.entityType)}
+                          </Badge>
+                          <p className="truncate text-sm font-semibold text-primary">
+                            {item.title}
+                          </p>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-text-secondary tabular-nums">
+                          {item.subtitle && <span>{item.subtitle}</span>}
+                          {item.amountCents !== undefined && (
+                            <span className="font-semibold text-primary">
+                              {formatPrivateCents(item.amountCents)}
+                            </span>
+                          )}
+                          <span>Excluído em {deletedAtLabel}</span>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={isRestoring}
+                        className="cursor-pointer shrink-0"
+                        onClick={() => {
+                          setRestoringKey(itemKey);
+                          void restoreDeletedEntity(item.entityType, item.id)
+                            .then((restored) => {
+                              if (restored) {
+                                toast.success(`"${item.title}" restaurado`);
+                              }
+                            })
+                            .catch(() => {
+                              toast.error("Não foi possível restaurar este item.");
+                            })
+                            .finally(() => {
+                              setRestoringKey((prev) =>
+                                prev === itemKey ? null : prev
+                              );
+                            });
+                        }}
+                      >
+                        <ArrowCounterClockwise size={14} weight="bold" />
+                        Restaurar
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </div>
 

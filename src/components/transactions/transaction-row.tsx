@@ -330,8 +330,8 @@ export const TransactionRow = React.forwardRef<
                     {transaction.description}
                   </span>{" "}
                   ({isPrivate ? "" : amountPrefix}
-                  {formatPrivateCents(transaction.amount_cents)})? Esta ação não pode ser
-                  desfeita.
+                  {formatPrivateCents(transaction.amount_cents)})? Você poderá
+                  desfazer ou restaurar nas últimas exclusões.
                 </DialogDescription>
               </div>
             </DialogHeader>

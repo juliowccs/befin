@@ -22,7 +22,9 @@ import {
   addDistributionTemplate,
   deleteDistributionTemplate,
   distributeFreeBalanceInDb,
+  restoreDistributionTemplate,
 } from "@/lib/db";
+import { showUndoDeleteToast } from "@/lib/undo-toast";
 import {
   convertFlatToPercentages,
   convertPercentagesToFlat,
@@ -88,6 +90,8 @@ function DistributeForm({
   const [serverError, setServerError] = React.useState<string | null>(null);
   const [templateName, setTemplateName] = React.useState("");
   const [isSavingTemplate, setIsSavingTemplate] = React.useState(false);
+  const [confirmingDeleteTemplateId, setConfirmingDeleteTemplateId] =
+    React.useState<string | null>(null);
 
   const {
     control,
@@ -407,44 +411,76 @@ function DistributeForm({
             {distributionTemplates.map((tpl) => {
               const available = isFlatTemplateAvailable(tpl, safeFreeBalance);
               const flatTotal = getFlatTemplateTotalCents(tpl);
+              const isConfirmingDelete = confirmingDeleteTemplateId === tpl.id;
               return (
                 <div
                   key={tpl.id}
                   className={`inline-flex items-center gap-1 rounded-full border pl-2.5 pr-1 py-1 text-xs font-semibold transition-colors ${
-                    available
-                      ? "border-border-subtle bg-surface text-primary"
-                      : "border-coral-text/40 bg-coral-bg/60 text-coral-text"
+                    isConfirmingDelete
+                      ? "border-coral-text/50 bg-coral-bg/70 text-primary pr-2"
+                      : available
+                        ? "border-border-subtle bg-surface text-primary"
+                        : "border-coral-text/40 bg-coral-bg/60 text-coral-text"
                   }`}
                 >
-                  <button
-                    type="button"
-                    disabled={!available}
-                    onClick={() => handleApplyTemplate(tpl)}
-                    className={`inline-flex items-center gap-1.5 ${
-                      available ? "cursor-pointer hover:underline" : "cursor-not-allowed opacity-90"
-                    }`}
-                  >
-                    <span>{tpl.name}</span>
-                    <span className="text-[10px] opacity-80">
-                      {tpl.mode === "FIXED"
-                        ? available
-                          ? formatCents(flatTotal)
-                          : `${formatCents(flatTotal)} • Saldo insuficiente`
-                        : "%"}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Remover template ${tpl.name}`}
-                    onClick={() =>
-                      void deleteDistributionTemplate(tpl.id).then(() =>
-                        toast.success(`Template "${tpl.name}" removido`),
-                      )
-                    }
-                    className="inline-flex h-5 w-5 items-center justify-center rounded-full hover:bg-coral-bg text-text-secondary hover:text-coral-text cursor-pointer"
-                  >
-                    <Trash size={12} weight="bold" />
-                  </button>
+                  {isConfirmingDelete ? (
+                    <div className="inline-flex items-center gap-2">
+                      <span className="text-[11px] font-medium text-primary">
+                        Excluir &quot;{tpl.name}&quot;?
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmingDeleteTemplateId(null);
+                          void deleteDistributionTemplate(tpl.id).then(() =>
+                            showUndoDeleteToast({
+                              message: `Template "${tpl.name}" removido`,
+                              restoreMessage: `Template "${tpl.name}" restaurado`,
+                              onUndo: () => restoreDistributionTemplate(tpl.id),
+                            }),
+                          );
+                        }}
+                        className="text-[11px] font-bold text-coral-text hover:underline cursor-pointer"
+                      >
+                        Confirmar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDeleteTemplateId(null)}
+                        className="text-[11px] font-medium text-text-secondary hover:underline cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={!available}
+                        onClick={() => handleApplyTemplate(tpl)}
+                        className={`inline-flex items-center gap-1.5 ${
+                          available ? "cursor-pointer hover:underline" : "cursor-not-allowed opacity-90"
+                        }`}
+                      >
+                        <span>{tpl.name}</span>
+                        <span className="text-[10px] opacity-80">
+                          {tpl.mode === "FIXED"
+                            ? available
+                              ? formatCents(flatTotal)
+                              : `${formatCents(flatTotal)} • Saldo insuficiente`
+                            : "%"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remover template ${tpl.name}`}
+                        onClick={() => setConfirmingDeleteTemplateId(tpl.id)}
+                        className="inline-flex h-5 w-5 items-center justify-center rounded-full hover:bg-coral-bg text-text-secondary hover:text-coral-text cursor-pointer"
+                      >
+                        <Trash size={12} weight="bold" />
+                      </button>
+                    </>
+                  )}
                 </div>
               );
             })}
