@@ -4,6 +4,10 @@ import { useMemo } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
 import {
+  type RecentDeletionItem,
+  buildRecentDeletions,
+} from "@/lib/recent-deletions";
+import {
   type BankRecord,
   type DistributionTemplateRecord,
   type EnvelopeRecord,
@@ -23,6 +27,7 @@ export interface BefinDataState {
   transactions: TransactionRecord[];
   reconciliations: ReconciliationRecord[];
   distributionTemplates: DistributionTemplateRecord[];
+  recentDeletions: RecentDeletionItem[];
   snapshot: LedgerSnapshot;
 }
 
@@ -78,6 +83,7 @@ export function useBefinData(): BefinDataState {
         transactions: [],
         reconciliations: [],
         distributionTemplates: [],
+        recentDeletions: [],
         snapshot: EMPTY_SNAPSHOT,
       };
     }
@@ -108,6 +114,14 @@ export function useBefinData(): BefinDataState {
       .filter(isActive)
       .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
 
+    const recentDeletions = buildRecentDeletions({
+      envelopes: rawEnvelopes,
+      transactions: rawTransactions,
+      banks: rawBanks,
+      thirdParties: rawThirdParties,
+      distributionTemplates: rawTemplates,
+    });
+
     const snapshot = calculateLedgerSnapshot(
       transactions,
       envelopes,
@@ -122,6 +136,7 @@ export function useBefinData(): BefinDataState {
       transactions,
       reconciliations,
       distributionTemplates,
+      recentDeletions,
       snapshot,
     };
   }, [

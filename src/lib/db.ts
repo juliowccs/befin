@@ -15,6 +15,11 @@ import {
   createDistributionTransfers,
   isActive,
 } from "./ledger";
+import {
+  type DeletedEntityType,
+  nextMonotonicTimestamp,
+  resolveEnvelopeRestoreUpdate,
+} from "./recent-deletions";
 import { appendTransactionEditHistory } from "./transaction-audit";
 
 export class BefinDatabase extends Dexie {
@@ -118,10 +123,54 @@ export async function updateBank(
   notifyLocalMutation();
 }
 
+type SoftDeletableRecord = {
+  id: string;
+  updated_at: number;
+  deleted_at?: number | null;
+};
+
+async function softDeleteRecord<T extends SoftDeletableRecord>(
+  table: Table<T, string>,
+  id: string
+): Promise<boolean> {
+  const deleted = await db.transaction("rw", table, async () => {
+    const existing = await table.get(id);
+    if (!existing || existing.deleted_at != null) return false;
+    const nextTs = nextMonotonicTimestamp(existing.updated_at);
+    await table.update(id, {
+      deleted_at: nextTs,
+      updated_at: nextTs,
+    } as never);
+    return true;
+  });
+  if (deleted) notifyLocalMutation();
+  return deleted;
+}
+
+async function restoreSimpleRecord<T extends SoftDeletableRecord>(
+  table: Table<T, string>,
+  id: string
+): Promise<boolean> {
+  const restored = await db.transaction("rw", table, async () => {
+    const existing = await table.get(id);
+    if (!existing || existing.deleted_at == null) return false;
+    const nextTs = nextMonotonicTimestamp(existing.updated_at);
+    await table.update(id, {
+      deleted_at: null,
+      updated_at: nextTs,
+    } as never);
+    return true;
+  });
+  if (restored) notifyLocalMutation();
+  return restored;
+}
+
 export async function deleteBank(id: string): Promise<void> {
-  const now = Date.now();
-  await db.banks.update(id, { deleted_at: now, updated_at: now });
-  notifyLocalMutation();
+  await softDeleteRecord(db.banks, id);
+}
+
+export async function restoreBank(id: string): Promise<boolean> {
+  return restoreSimpleRecord(db.banks, id);
 }
 
 /* ── Envelopes CRUD ──────────────────────────────────────────── */
@@ -193,9 +242,20 @@ export async function updateEnvelope(
 }
 
 export async function deleteEnvelope(id: string): Promise<void> {
-  const now = Date.now();
-  await db.envelopes.update(id, { deleted_at: now, updated_at: now });
-  notifyLocalMutation();
+  await softDeleteRecord(db.envelopes, id);
+}
+
+export async function restoreEnvelope(id: string): Promise<boolean> {
+  const restored = await db.transaction("rw", db.envelopes, async () => {
+    const existing = await db.envelopes.get(id);
+    if (!existing || existing.deleted_at == null) return false;
+    const allEnvelopes = await db.envelopes.toArray();
+    const changes = resolveEnvelopeRestoreUpdate(existing, allEnvelopes);
+    await db.envelopes.update(id, changes);
+    return true;
+  });
+  if (restored) notifyLocalMutation();
+  return restored;
 }
 
 /* ── Third Parties CRUD ──────────────────────────────────────── */
@@ -224,9 +284,11 @@ export async function updateThirdParty(
 }
 
 export async function deleteThirdParty(id: string): Promise<void> {
-  const now = Date.now();
-  await db.third_parties.update(id, { deleted_at: now, updated_at: now });
-  notifyLocalMutation();
+  await softDeleteRecord(db.third_parties, id);
+}
+
+export async function restoreThirdParty(id: string): Promise<boolean> {
+  return restoreSimpleRecord(db.third_parties, id);
 }
 
 /* ── Transactions & Batch Operations ─────────────────────────── */
@@ -304,9 +366,11 @@ export async function updateTransaction(
 }
 
 export async function deleteTransaction(id: string): Promise<void> {
-  const now = Date.now();
-  await db.transactions.update(id, { deleted_at: now, updated_at: now });
-  notifyLocalMutation();
+  await softDeleteRecord(db.transactions, id);
+}
+
+export async function restoreTransaction(id: string): Promise<boolean> {
+  return restoreSimpleRecord(db.transactions, id);
 }
 
 export async function settleTransactionsInDb(
@@ -379,12 +443,29 @@ export async function addDistributionTemplate(input: {
 }
 
 export async function deleteDistributionTemplate(id: string): Promise<void> {
-  const now = Date.now();
-  await db.distribution_templates.update(id, {
-    deleted_at: now,
-    updated_at: now,
-  });
-  notifyLocalMutation();
+  await softDeleteRecord(db.distribution_templates, id);
+}
+
+export async function restoreDistributionTemplate(id: string): Promise<boolean> {
+  return restoreSimpleRecord(db.distribution_templates, id);
+}
+
+export async function restoreDeletedEntity(
+  entityType: DeletedEntityType,
+  id: string
+): Promise<boolean> {
+  switch (entityType) {
+    case "envelope":
+      return restoreEnvelope(id);
+    case "transaction":
+      return restoreTransaction(id);
+    case "bank":
+      return restoreBank(id);
+    case "third_party":
+      return restoreThirdParty(id);
+    case "distribution_template":
+      return restoreDistributionTemplate(id);
+  }
 }
 
 /* ── Reconciliations ─────────────────────────────────────────── */
