@@ -57,6 +57,7 @@ import {
 } from "@/lib/db";
 import { showUndoDeleteToast } from "@/lib/undo-toast";
 import type {
+  PaymentMethod,
   TransactionRecord,
   TransactionStatus,
   TransactionType,
@@ -107,6 +108,8 @@ function ExtratoContent() {
   const [typeFilter, setTypeFilter] = React.useState<TransactionType[]>([]);
   const [statusFilter, setStatusFilter] =
     React.useState<TransactionStatus[]>(initialStatus);
+  const [paymentMethodFilter, setPaymentMethodFilter] =
+    React.useState<PaymentMethod[]>([]);
   const [envelopeFilter, setEnvelopeFilter] = React.useState<string[]>([]);
   const [thirdPartyFilter, setThirdPartyFilter] = React.useState<string>("ALL");
   const [startDate, setStartDate] = React.useState<string>("");
@@ -205,6 +208,11 @@ function ExtratoContent() {
       if (typeFilter.length > 0 && !typeFilter.includes(tx.type)) return false;
       if (statusFilter.length > 0 && !statusFilter.includes(tx.status))
         return false;
+      if (
+        paymentMethodFilter.length > 0 &&
+        !paymentMethodFilter.includes(tx.payment_method)
+      )
+        return false;
       if (startDate && tx.date < startDate) return false;
       if (endDate && tx.date > endDate) return false;
 
@@ -236,6 +244,7 @@ function ExtratoContent() {
     searchQuery,
     typeFilter,
     statusFilter,
+    paymentMethodFilter,
     envelopeFilter,
     thirdPartyFilter,
     startDate,
@@ -319,6 +328,7 @@ function ExtratoContent() {
     searchQuery.trim() !== "" ||
     typeFilter.length > 0 ||
     statusFilter.length > 0 ||
+    paymentMethodFilter.length > 0 ||
     envelopeFilter.length > 0 ||
     thirdPartyFilter !== "ALL" ||
     startDate !== "" ||
@@ -486,6 +496,7 @@ function ExtratoContent() {
                   setSearchQuery("");
                   setTypeFilter([]);
                   setStatusFilter([]);
+                  setPaymentMethodFilter([]);
                   setEnvelopeFilter([]);
                   setThirdPartyFilter("ALL");
                   setStartDate("");
@@ -533,6 +544,19 @@ function ExtratoContent() {
               options={[
                 { value: "PENDING", label: "Em aberto" },
                 { value: "PAID", label: "Pagos" },
+              ]}
+            />
+
+            <MultiSelect
+              aria-label="Filtrar por forma de pagamento"
+              placeholder="Todas as formas"
+              values={paymentMethodFilter}
+              onChange={(vals) =>
+                setPaymentMethodFilter(vals as PaymentMethod[])
+              }
+              options={[
+                { value: "PIX_DEBIT", label: "Pix / Débito" },
+                { value: "CREDIT", label: "Crédito" },
               ]}
             />
 
