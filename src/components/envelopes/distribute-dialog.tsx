@@ -5,6 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { CurrencyDollar, Divide, FloppyDisk, Percent, Trash } from "@phosphor-icons/react";
+import { BefinMascot } from "@/components/brand/befin-mascot";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -358,14 +359,17 @@ function DistributeForm({
   return (
     <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex flex-col gap-4">
       <DialogHeader className="pb-1">
-        <div>
-          <DialogTitle>Distribuir Saldo Livre</DialogTitle>
-          <DialogDescription>
-            Sala de espera disponível:{" "}
-            <strong className="text-primary tabular-nums">
-              {formatCents(safeFreeBalance)}
-            </strong>
-          </DialogDescription>
+        <div className="flex items-center gap-3">
+          <BefinMascot pose="coin-stack" mood="calm" size="xs" />
+          <div>
+            <DialogTitle>Distribuir Saldo Livre</DialogTitle>
+            <DialogDescription>
+              Sala de espera disponível:{" "}
+              <strong className="text-primary tabular-nums">
+                {formatCents(safeFreeBalance)}
+              </strong>
+            </DialogDescription>
+          </div>
         </div>
         <DialogCloseButton onClick={onClose} />
       </DialogHeader>

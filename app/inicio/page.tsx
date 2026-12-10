@@ -17,6 +17,7 @@ import {
   Users,
   Wallet,
 } from "@phosphor-icons/react";
+import { BefinMascot } from "@/components/brand/befin-mascot";
 import { DistributeDialog } from "@/components/envelopes/distribute-dialog";
 import { SegmentedBar } from "@/components/envelopes/segmented-bar";
 import { useAppShell } from "@/components/layout/app-shell";
@@ -24,7 +25,7 @@ import { NewTransactionDialog } from "@/components/transactions/new-transaction-
 import { TransactionDetailDrawer } from "@/components/transactions/transaction-detail-drawer";
 import { TransactionRow } from "@/components/transactions/transaction-row";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -41,6 +42,7 @@ import {
 } from "@/lib/db";
 import { showUndoDeleteToast } from "@/lib/undo-toast";
 import { getEnvelopeColorStyle, getEnvelopeIcon } from "@/lib/envelope-styles";
+import type { TransactionRecord } from "@/lib/ledger";
 import { staggerContainer, staggerItem } from "@/lib/motion";
 
 export default function InicioPage() {
@@ -51,9 +53,8 @@ export default function InicioPage() {
 
   const [isDistributeOpen, setIsDistributeOpen] = React.useState(false);
   const [distributeSessionKey, setDistributeSessionKey] = React.useState(0);
-  const [editingTransaction, setEditingTransaction] = React.useState<
-    import("@/lib/ledger").TransactionRecord | null
-  >(null);
+  const [editingTransaction, setEditingTransaction] =
+    React.useState<TransactionRecord | null>(null);
   const [editSessionKey, setEditSessionKey] = React.useState(0);
   const [detailTxId, setDetailTxId] = React.useState<string | null>(null);
 
@@ -105,6 +106,18 @@ export default function InicioPage() {
   const netWorthCents =
     snapshot.totalEnvelopesCents + snapshot.freeBalanceCents;
 
+  const handleDeleteTransaction = React.useCallback(
+    (item: TransactionRecord) =>
+      deleteTransaction(item.id).then(() => {
+        showUndoDeleteToast({
+          message: "Movimentação excluída",
+          restoreMessage: "Movimentação restaurada",
+          onUndo: () => restoreTransaction(item.id),
+        });
+      }),
+    []
+  );
+
   if (isLoading) {
     return (
       <div className="flex flex-col gap-5">
@@ -127,63 +140,6 @@ export default function InicioPage() {
     >
       {/* Left Column on Desktop (7/12): Summary + Caixinhas */}
       <div className="contents lg:col-span-7 lg:flex lg:flex-col lg:gap-6">
-      {/* Hero Card: Saldo Livre ("Sala de Espera") */}
-      <motion.section
-        variants={staggerItem}
-        aria-labelledby="free-balance-heading"
-        className="lg:hidden"
-      >
-        <Card className="overflow-hidden border-accent-soft/50 bg-surface-lavender">
-          <CardContent className="p-5 sm:p-6">
-            <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-surface text-primary shadow-xs">
-                    <Wallet size={17} weight="duotone" />
-                  </span>
-                  <span
-                    id="free-balance-heading"
-                    className="text-xs font-semibold text-text-secondary"
-                  >
-                    Saldo Livre • Sala de Espera
-                  </span>
-                </div>
-                <p className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-primary tabular-nums">
-                  {formatPrivateCents(snapshot.freeBalanceCents)}
-                </p>
-                <p className="text-xs sm:text-sm text-text-secondary">
-                  Patrimônio líquido alocado + livre:{" "}
-                  <strong className="text-primary tabular-nums">
-                    {formatPrivateCents(netWorthCents)}
-                  </strong>
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-2.5">
-                <Button
-                  variant="default"
-                  onClick={() => {
-                    setDistributeSessionKey((k) => k + 1);
-                    setIsDistributeOpen(true);
-                  }}
-                  disabled={snapshot.freeBalanceCents <= 0}
-                >
-                  <Sparkle size={16} weight="duotone" />
-                  Distribuir saldo
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => openNewTransaction({ type: "INCOME" })}
-                >
-                  <Plus size={16} weight="bold" />
-                  Nova receita
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </motion.section>
-
       {/* Summary Grid: Total Caixinhas + Faturas / Terceiros */}
       <motion.section
         variants={staggerItem}
@@ -340,11 +296,15 @@ export default function InicioPage() {
         {envelopes.length === 0 ? (
           <Card>
             <CardContent className="flex flex-col items-center justify-center gap-3 py-8 text-center">
+              <BefinMascot pose="envelope" mood="resting" size="md" />
               <p className="text-sm text-text-secondary">
                 Você ainda não tem caixinhas criadas.
               </p>
-              <Link href="/caixinhas">
-                <Button size="sm">Criar primeira caixinha</Button>
+              <Link
+                href="/caixinhas"
+                className={buttonVariants({ size: "sm" })}
+              >
+                Criar primeira caixinha
               </Link>
             </CardContent>
           </Card>
@@ -435,33 +395,42 @@ export default function InicioPage() {
       <div className="contents lg:col-span-5 lg:flex lg:flex-col lg:gap-6">
         <motion.section
           variants={staggerItem}
-          aria-labelledby="free-balance-heading-desktop"
-          className="hidden lg:block"
+          aria-labelledby="free-balance-heading"
+          className="order-first lg:order-none"
         >
           <Card className="overflow-hidden border-accent-soft/50 bg-surface-lavender">
-            <CardContent className="p-6">
+            <CardContent className="p-5 sm:p-6">
               <div className="flex flex-col gap-4">
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-surface text-primary shadow-xs">
-                      <Wallet size={17} weight="duotone" />
-                    </span>
-                    <span
-                      id="free-balance-heading-desktop"
-                      className="text-xs font-semibold text-text-secondary"
-                    >
-                      Saldo Livre • Sala de Espera
-                    </span>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-surface text-primary shadow-xs">
+                        <Wallet size={17} weight="duotone" />
+                      </span>
+                      <span
+                        id="free-balance-heading"
+                        className="text-xs font-semibold text-text-secondary"
+                      >
+                        Saldo Livre • Sala de Espera
+                      </span>
+                    </div>
+                    <p className="font-display text-3xl font-bold tracking-tight text-primary tabular-nums">
+                      {formatPrivateCents(snapshot.freeBalanceCents)}
+                    </p>
+                    <p className="text-xs text-text-secondary">
+                      Patrimônio líquido alocado + livre:{" "}
+                      <strong className="text-primary tabular-nums">
+                        {formatPrivateCents(netWorthCents)}
+                      </strong>
+                    </p>
                   </div>
-                  <p className="font-display text-3xl font-bold tracking-tight text-primary tabular-nums">
-                    {formatPrivateCents(snapshot.freeBalanceCents)}
-                  </p>
-                  <p className="text-xs text-text-secondary">
-                    Patrimônio líquido alocado + livre:{" "}
-                    <strong className="text-primary tabular-nums">
-                      {formatPrivateCents(netWorthCents)}
-                    </strong>
-                  </p>
+
+                  <BefinMascot
+                    pose={snapshot.freeBalanceCents > 0 ? "coin-stack" : "sleeping"}
+                    mood={snapshot.freeBalanceCents > 0 ? "calm" : "resting"}
+                    size="md"
+                    className="shrink-0"
+                  />
                 </div>
 
                 <div className="flex flex-wrap gap-2.5">
@@ -513,9 +482,12 @@ export default function InicioPage() {
 
         {recentTransactions.length === 0 ? (
           <Card>
-            <CardContent className="py-8 text-center text-sm text-text-secondary">
-              Nenhuma movimentação registrada ainda. Toque no botão{" "}
-              <strong>+</strong> abaixo para começar.
+            <CardContent className="flex flex-col items-center gap-2 py-8 text-center text-sm text-text-secondary">
+              <BefinMascot pose="sleeping" mood="calm" size="md" />
+              <p>
+                Nenhuma movimentação registrada ainda. Use o botão{" "}
+                <strong>+</strong> para registrar sua primeira receita ou gasto.
+              </p>
             </CardContent>
           </Card>
         ) : (
@@ -533,15 +505,7 @@ export default function InicioPage() {
                     setEditingTransaction(item);
                     setEditSessionKey((k) => k + 1);
                   }}
-                  onDelete={(item) =>
-                    void deleteTransaction(item.id).then(() =>
-                      showUndoDeleteToast({
-                        message: "Movimentação excluída",
-                        restoreMessage: "Movimentação restaurada",
-                        onUndo: () => restoreTransaction(item.id),
-                      })
-                    )
-                  }
+                  onDelete={(item) => void handleDeleteTransaction(item)}
                 />
               ))}
             </AnimatePresence>
@@ -581,15 +545,7 @@ export default function InicioPage() {
           setEditingTransaction(item);
           setEditSessionKey((k) => k + 1);
         }}
-        onDelete={(item) =>
-          deleteTransaction(item.id).then(() => {
-            showUndoDeleteToast({
-              message: "Movimentação excluída",
-              restoreMessage: "Movimentação restaurada",
-              onUndo: () => restoreTransaction(item.id),
-            });
-          })
-        }
+        onDelete={handleDeleteTransaction}
         onSettle={(ids) =>
           settleTransactionsInDb(ids).then(() => {
             toast.success("Lançamento quitado");

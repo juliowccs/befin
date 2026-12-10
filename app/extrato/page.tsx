@@ -17,6 +17,7 @@ import {
   WhatsappLogo,
   X,
 } from "@phosphor-icons/react";
+import { BefinMascot } from "@/components/brand/befin-mascot";
 import { TransactionRow } from "@/components/transactions/transaction-row";
 import { DateRangeFilter } from "@/components/transactions/date-range-filter";
 
@@ -126,6 +127,35 @@ function ExtratoContent() {
   const [editSessionKey, setEditSessionKey] = React.useState(0);
   const [detailIds, setDetailIds] = React.useState<string[]>([]);
   const [isDetailOpen, setIsDetailOpen] = React.useState(false);
+
+  const filterKey = React.useMemo(
+    () =>
+      JSON.stringify([
+        searchQuery,
+        typeFilter,
+        statusFilter,
+        paymentMethodFilter,
+        envelopeFilter,
+        thirdPartyFilter,
+        startDate,
+        endDate,
+      ]),
+    [
+      searchQuery,
+      typeFilter,
+      statusFilter,
+      paymentMethodFilter,
+      envelopeFilter,
+      thirdPartyFilter,
+      startDate,
+      endDate,
+    ]
+  );
+  const [pagination, setPagination] = React.useState<{
+    key: string;
+    count: number;
+  }>({ key: filterKey, count: 40 });
+  const visibleCount = pagination.key === filterKey ? pagination.count : 40;
 
   const envelopesById = React.useMemo(
     () => Object.fromEntries(envelopes.map((env) => [env.id, env])),
@@ -318,9 +348,24 @@ function ExtratoContent() {
           ? "Lançamento quitado"
           : `${ids.length} lançamentos quitados`
       );
+    } catch {
+      toast.error("Não foi possível quitar os lançamentos.");
     } finally {
       settleLockRef.current = false;
       setIsSettling(false);
+    }
+  };
+
+  const handleDeleteTransaction = async (item: TransactionRecord) => {
+    try {
+      await deleteTransaction(item.id);
+      showUndoDeleteToast({
+        message: "Movimentação excluída",
+        restoreMessage: "Movimentação restaurada",
+        onUndo: () => restoreTransaction(item.id),
+      });
+    } catch {
+      toast.error("Não foi possível excluir a movimentação.");
     }
   };
 
@@ -363,9 +408,13 @@ function ExtratoContent() {
                   {formatPrivateCents(snapshot.creditPayableCents)}
                 </CardTitle>
               </div>
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-bg text-amber-text">
-                <CreditCard size={20} weight="duotone" />
-              </span>
+              {userPendingCreditTxs.length === 0 ? (
+                <BefinMascot pose="sleeping" mood="calm" size="xs" className="-my-1" />
+              ) : (
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-bg text-amber-text">
+                  <CreditCard size={20} weight="duotone" />
+                </span>
+              )}
             </div>
           </CardHeader>
           <CardContent className="flex flex-wrap items-center justify-between gap-2">
@@ -615,6 +664,7 @@ function ExtratoContent() {
               </span>
               <button
                 type="button"
+                aria-pressed={thirdPartyFilter === "ALL"}
                 onClick={() => setThirdPartyFilter("ALL")}
                 className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                   thirdPartyFilter === "ALL"
@@ -626,6 +676,7 @@ function ExtratoContent() {
               </button>
               <button
                 type="button"
+                aria-pressed={thirdPartyFilter === "__OWN__"}
                 onClick={() => setThirdPartyFilter("__OWN__")}
                 className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                   thirdPartyFilter === "__OWN__"
@@ -639,6 +690,7 @@ function ExtratoContent() {
                 <button
                   key={person.id}
                   type="button"
+                  aria-pressed={thirdPartyFilter === person.id}
                   onClick={() => setThirdPartyFilter(person.id)}
                   className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                     thirdPartyFilter === person.id
@@ -683,14 +735,15 @@ function ExtratoContent() {
       {/* Transactions List */}
       {filteredTransactions.length === 0 ? (
         <Card>
-          <CardContent className="py-10 text-center text-sm text-text-secondary">
-            Nenhuma transação corresponde aos filtros selecionados.
+          <CardContent className="flex flex-col items-center gap-2 py-10 text-center text-sm text-text-secondary">
+            <BefinMascot pose="detective" mood="curious" size="md" />
+            <p>Nenhuma transação corresponde aos filtros selecionados.</p>
           </CardContent>
         </Card>
       ) : (
         <div className="flex flex-col gap-2.5">
           <AnimatePresence initial={false} mode="popLayout">
-            {filteredTransactions.map((tx, idx) => (
+            {filteredTransactions.slice(0, visibleCount).map((tx, idx) => (
               <TransactionRow
                 key={tx.id}
                 transaction={tx}
@@ -726,18 +779,28 @@ function ExtratoContent() {
                     fromCheckbox: true,
                   })
                 }
-                onDelete={(item) =>
-                  void deleteTransaction(item.id).then(() =>
-                    showUndoDeleteToast({
-                      message: "Movimentação excluída",
-                      restoreMessage: "Movimentação restaurada",
-                      onUndo: () => restoreTransaction(item.id),
-                    })
-                  )
-                }
+                onDelete={(item) => void handleDeleteTransaction(item)}
               />
             ))}
           </AnimatePresence>
+          {visibleCount < filteredTransactions.length && (
+            <div className="flex justify-center pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setPagination((prev) => ({
+                    key: filterKey,
+                    count: (prev.key === filterKey ? prev.count : 40) + 40,
+                  }))
+                }
+              >
+                Carregar mais ({filteredTransactions.length - visibleCount}{" "}
+                restantes)
+              </Button>
+            </div>
+          )}
         </div>
       )}
 
@@ -854,15 +917,7 @@ function ExtratoContent() {
             setEditingTransaction(item);
             setEditSessionKey((k) => k + 1);
           }}
-          onDelete={(item) =>
-            deleteTransaction(item.id).then(() => {
-              showUndoDeleteToast({
-                message: "Movimentação excluída",
-                restoreMessage: "Movimentação restaurada",
-                onUndo: () => restoreTransaction(item.id),
-              });
-            })
-          }
+          onDelete={handleDeleteTransaction}
           onSettle={handleSettleIds}
           isSettling={isSettling}
         />

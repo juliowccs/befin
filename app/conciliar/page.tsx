@@ -16,9 +16,8 @@ import {
   Plus,
   Scales,
   ShieldCheck,
-  Sparkle,
-  WarningCircle,
 } from "@phosphor-icons/react";
+import { BefinMascot } from "@/components/brand/befin-mascot";
 import { useAppShell } from "@/components/layout/app-shell";
 import { TransactionDetailDrawer } from "@/components/transactions/transaction-detail-drawer";
 import { TransactionRow } from "@/components/transactions/transaction-row";
@@ -51,10 +50,8 @@ import {
   maskCurrencyInput,
   parseCentsInput,
 } from "@/lib/money";
-import {
-  calculatePendingYieldToSend,
-  computeYieldHistory,
-} from "@/lib/yield-history";
+import { computeYieldHistory } from "@/lib/yield-history";
+import { YieldHistoryCard } from "@/components/yield-history-card";
 import { editorialSpring, fastTransition } from "@/lib/motion";
 import {
   type ReconciliationFormValues,
@@ -78,30 +75,11 @@ export default function ConciliarPage() {
     null
   );
   const [detailTxId, setDetailTxId] = React.useState<string | null>(null);
-  const [accumulatedBankYieldInput, setAccumulatedBankYieldInput] =
-    React.useState("");
 
   const yieldHistory = React.useMemo(
     () => computeYieldHistory(reconciliations, transactions, envelopes),
     [reconciliations, transactions, envelopes],
   );
-
-  const accumulatedBankYieldCents = React.useMemo(
-    () => Math.max(0, parseCentsInput(accumulatedBankYieldInput)),
-    [accumulatedBankYieldInput],
-  );
-
-  const pendingYieldDiffCents = React.useMemo(() => {
-    if (!accumulatedBankYieldInput.trim()) return null;
-    return calculatePendingYieldToSend(
-      accumulatedBankYieldCents,
-      yieldHistory.totalSentCents,
-    );
-  }, [
-    accumulatedBankYieldInput,
-    accumulatedBankYieldCents,
-    yieldHistory.totalSentCents,
-  ]);
 
   const {
     register,
@@ -294,6 +272,7 @@ export default function ConciliarPage() {
         <CardContent className="flex flex-col gap-3">
           {effectiveBankValues.length === 0 ? (
             <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border-subtle p-6 text-center">
+              <BefinMascot pose="sleeping" mood="resting" size="md" />
               <p className="text-sm text-text-secondary">
                 Cadastre seus bancos (ex: Nubank, Mercado Pago, Inter) para
                 somar os saldos físicos.
@@ -311,9 +290,9 @@ export default function ConciliarPage() {
               >
                 <div className="flex items-center gap-2">
                   <BankIcon name={bank.name} />
-                  <h2 className="font-display text-base font-bold text-primary">
+                  <h3 className="font-display text-base font-bold text-primary">
                     {bank.name}
-                  </h2>
+                  </h3>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -326,9 +305,13 @@ export default function ConciliarPage() {
                       inputMode="decimal"
                       value={balanceRaw}
                       onChange={(e) =>
-                        setValue(`bankBalances.${bank.id}`, e.target.value, {
-                          shouldValidate: true,
-                        })
+                        setValue(
+                          `bankBalances.${bank.id}`,
+                          maskCurrencyInput(e.target.value),
+                          {
+                            shouldValidate: true,
+                          }
+                        )
                       }
                       aria-invalid={Boolean(errors.bankBalances?.[bank.id])}
                       className="tabular-nums font-semibold"
@@ -349,9 +332,13 @@ export default function ConciliarPage() {
                       placeholder="0,00"
                       value={yieldRaw}
                       onChange={(e) =>
-                        setValue(`yieldInputs.${bank.id}`, e.target.value, {
-                          shouldValidate: true,
-                        })
+                        setValue(
+                          `yieldInputs.${bank.id}`,
+                          maskCurrencyInput(e.target.value),
+                          {
+                            shouldValidate: true,
+                          }
+                        )
                       }
                       aria-invalid={Boolean(errors.yieldInputs?.[bank.id])}
                       className="tabular-nums font-semibold"
@@ -439,17 +426,7 @@ export default function ConciliarPage() {
             <Card className="border-sage-text/20 bg-sage-bg/70">
           <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
             <div className="flex items-start gap-3">
-              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sage-text text-white">
-                <svg viewBox="0 0 24 24" fill="none" className="h-6 w-6">
-                  <path
-                    d="M5 13l4 4L19 7"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </span>
+              <BefinMascot pose="envelope" mood="celebrating" size="md" className="shrink-0 -my-2" />
               <div>
                 <h2 className="font-display text-xl font-bold text-sage-text">
                   Contas batendo centavo por centavo!
@@ -502,9 +479,7 @@ export default function ConciliarPage() {
           <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3">
-                <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sage-text text-white">
-                  <Sparkle size={22} weight="duotone" />
-                </span>
+                <BefinMascot pose="sprout" mood="celebrating" size="md" className="shrink-0 -my-2" />
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-display text-xl font-bold text-sage-text">
@@ -534,30 +509,39 @@ export default function ConciliarPage() {
             </div>
 
             {emergencyEnvelope ? (
-              <div className="flex flex-col gap-3 rounded-2xl bg-surface/90 p-4 border border-sage-text/15">
-                <div className="flex flex-col gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <ShieldCheck
-                      size={20}
-                      weight="fill"
-                      className="text-sage-text shrink-0"
-                    />
-                    <span className="text-sm font-semibold text-primary">
-                      Enviar sobra direto para{" "}
-                      <strong>{emergencyEnvelope.name}</strong>?
-                    </span>
+              reconciliation.suggestsEmergencyFundTransfer ? (
+                <div className="flex flex-col gap-3 rounded-2xl bg-surface/90 p-4 border border-sage-text/15">
+                  <div className="flex flex-col gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <ShieldCheck
+                        size={20}
+                        weight="fill"
+                        className="text-sage-text shrink-0"
+                      />
+                      <span className="text-sm font-semibold text-primary">
+                        Enviar sobra direto para{" "}
+                        <strong>{emergencyEnvelope.name}</strong>?
+                      </span>
+                    </div>
+                    <Button
+                      variant="sage"
+                      disabled={isSubmitting}
+                      onClick={handleSendSurplusToEmergency}
+                    >
+                      <CheckCircle size={16} weight="bold" />
+                      Enviar {formatPrivateCents(reconciliation.discrepancyCents)} para
+                      Reserva
+                    </Button>
                   </div>
-                  <Button
-                    variant="sage"
-                    disabled={isSubmitting}
-                    onClick={handleSendSurplusToEmergency}
-                  >
-                    <CheckCircle size={16} weight="bold" />
-                    Enviar {formatPrivateCents(reconciliation.discrepancyCents)} para
-                    Reserva
-                  </Button>
                 </div>
-              </div>
+              ) : (
+                <div className="rounded-2xl bg-surface/90 p-3.5 text-xs text-primary border border-amber-text/20">
+                  A sobra ({formatPrivateCents(reconciliation.discrepancyCents)}) é
+                  maior que os rendimentos informados (
+                  {formatPrivateCents(totalYieldCents)}). Confira os lançamentos
+                  manualmente antes de registrar no histórico.
+                </div>
+              )
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface/90 p-3.5 text-xs text-primary">
                 <span>
@@ -615,9 +599,7 @@ export default function ConciliarPage() {
           <Card className="border-coral-text/20 bg-coral-bg/75">
             <CardContent className="flex flex-col gap-4 p-5 sm:p-6">
               <div className="flex items-start gap-3">
-                <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-coral-text text-white">
-                  <WarningCircle size={22} weight="duotone" />
-                </span>
+                <BefinMascot pose="detective" mood="curious" size="md" className="shrink-0 -my-2" />
                 <div>
                   <h2 className="font-display text-xl font-bold text-coral-text">
                     Faltou{" "}
@@ -712,98 +694,12 @@ export default function ConciliarPage() {
       </div>
 
       {/* Yield History & Accumulated Comparator */}
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <CardTitle as="h2" className="flex items-center gap-2 text-lg">
-                <Sparkle size={18} weight="duotone" className="text-sage-text" />
-                Histórico de Rendimentos
-              </CardTitle>
-              <CardDescription>
-                Rastreie os envios feitos para a Reserva e compare com o acumulado exibido nos bancos.
-              </CardDescription>
-            </div>
-            <Badge variant="sage" className="tabular-nums">
-              Enviado: {formatPrivateCents(yieldHistory.totalSentCents)}
-            </Badge>
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl border border-border-subtle bg-canvas p-3.5">
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="yield-accumulated-compare">
-                Rendimento acumulado nos bancos (R$)
-              </Label>
-              <Input
-                id="yield-accumulated-compare"
-                inputMode="decimal"
-                placeholder="0,00"
-                value={accumulatedBankYieldInput}
-                onChange={(e) =>
-                  setAccumulatedBankYieldInput(maskCurrencyInput(e.target.value))
-                }
-                className="tabular-nums font-semibold"
-              />
-            </div>
-            <div className="flex flex-col justify-center gap-1 text-xs">
-              <span className="text-text-secondary">
-                Último envio:{" "}
-                <strong className="text-primary tabular-nums">
-                  {yieldHistory.lastSentDate
-                    ? yieldHistory.lastSentDate.split("-").reverse().join("/")
-                    : "Nenhum envio ainda"}
-                </strong>
-              </span>
-              {pendingYieldDiffCents !== null && (
-                <span
-                  className={`font-semibold tabular-nums ${
-                    pendingYieldDiffCents > 0
-                      ? "text-sage-text"
-                      : pendingYieldDiffCents === 0
-                        ? "text-primary"
-                        : "text-amber-text"
-                  }`}
-                >
-                  {pendingYieldDiffCents > 0
-                    ? `Falta enviar: ${formatPrivateCents(pendingYieldDiffCents)}`
-                    : pendingYieldDiffCents === 0
-                      ? "Rendimento 100% conciliado!"
-                      : `Enviado ${formatPrivateCents(Math.abs(pendingYieldDiffCents))} além do informado`}
-                </span>
-              )}
-            </div>
-          </div>
-
-          {yieldHistory.entries.length === 0 ? (
-            <p className="py-2 text-center text-xs text-text-secondary">
-              Quando você enviar sobras de rendimento na conciliação, o histórico aparecerá aqui.
-            </p>
-          ) : (
-            <div className="flex flex-col gap-2">
-              {yieldHistory.entries.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-surface px-3.5 py-2.5 text-xs"
-                >
-                  <div className="flex flex-col gap-0.5 min-w-0">
-                    <span className="truncate font-semibold text-primary">
-                      {entry.description}
-                    </span>
-                    <span className="text-text-secondary tabular-nums">
-                      {entry.date.split("-").reverse().join("/")} • {entry.envelopeName}
-                    </span>
-                  </div>
-                  <Badge variant="sage" className="tabular-nums shrink-0">
-                    {isPrivate ? "" : "+"}
-                    {formatPrivateCents(entry.amountCents)}
-                  </Badge>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <YieldHistoryCard
+        yieldHistory={yieldHistory}
+        isPrivate={isPrivate}
+        formatPrivateCents={formatPrivateCents}
+        showComparator
+      />
 
       {/* Reconciliation History */}
       {reconciliations.length > 0 && (

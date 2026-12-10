@@ -23,9 +23,9 @@ import {
   CreditCard,
   Percent,
   Receipt,
-  Sparkle,
 } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
+import { BefinMascot } from "@/components/brand/befin-mascot";
 import {
   Card,
   CardContent,
@@ -48,6 +48,7 @@ import { todayIsoDate } from "@/lib/db";
 import { groupFutureInstallmentsByMonth } from "@/lib/installments";
 import { formatCents } from "@/lib/money";
 import { computeYieldHistory } from "@/lib/yield-history";
+import { YieldHistoryCard } from "@/components/yield-history-card";
 import { staggerContainer, staggerItem } from "@/lib/motion";
 
 const PERIOD_OPTIONS: Array<{ value: AnalyticsPeriod; label: string }> = [
@@ -61,43 +62,43 @@ const PERIOD_OPTIONS: Array<{ value: AnalyticsPeriod; label: string }> = [
 const monthlyChartConfig = {
   incomeBrl: {
     label: "Receitas",
-    color: "#3B9B6D",
+    color: "var(--color-sage-text)",
   },
   expenseBrl: {
     label: "Gastos",
-    color: "#D95D52",
+    color: "var(--color-coral-text)",
   },
 } satisfies ChartConfig;
 
 const paymentChartConfig = {
   pixDebitBrl: {
     label: "Pix / Débito",
-    color: "#7C6CE0",
+    color: "var(--color-accent)",
   },
   creditBrl: {
     label: "Crédito",
-    color: "#D98A2B",
+    color: "var(--color-amber-text)",
   },
 } satisfies ChartConfig;
 
 const weekdayChartConfig = {
   amountBrl: {
     label: "Gasto",
-    color: "#A95CA3",
+    color: "var(--color-primary)",
   },
 } satisfies ChartConfig;
 
 const cumulativeChartConfig = {
   cumulativeNetBrl: {
     label: "Saldo acumulado",
-    color: "#3B82B6",
+    color: "var(--color-accent)",
   },
 } satisfies ChartConfig;
 
 const envelopeChartConfig = {
   amountBrl: {
     label: "Gasto",
-    color: "#7C6CE0",
+    color: "var(--color-accent)",
   },
 } satisfies ChartConfig;
 
@@ -189,6 +190,16 @@ export default function RelatoriosPage() {
     [analytics],
   );
 
+  const formatChartAxis = React.useCallback(
+    (value: number) => (isPrivate ? "••••" : `R$${value}`),
+    [isPrivate],
+  );
+
+  const formatChartTooltip = React.useCallback(
+    (value: number) => (isPrivate ? "R$ ••••" : formatBrlFromNumber(value)),
+    [isPrivate],
+  );
+
   if (isLoading || !analytics) {
     return (
       <div className="flex flex-col gap-5">
@@ -227,7 +238,7 @@ export default function RelatoriosPage() {
         </div>
 
         <div
-          role="tablist"
+          role="group"
           aria-label="Período do relatório"
           className="flex flex-wrap gap-1.5 rounded-2xl border border-border-subtle bg-surface p-1"
         >
@@ -237,8 +248,7 @@ export default function RelatoriosPage() {
               <button
                 key={opt.value}
                 type="button"
-                role="tab"
-                aria-selected={active}
+                aria-pressed={active}
                 onClick={() => setPeriod(opt.value)}
                 className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                   active
@@ -367,12 +377,12 @@ export default function RelatoriosPage() {
                 <AreaChart data={monthlyData} margin={{ left: 8, right: 8 }}>
                   <defs>
                     <linearGradient id="gradIncome" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#3B9B6D" stopOpacity={0.45} />
-                      <stop offset="95%" stopColor="#3B9B6D" stopOpacity={0.02} />
+                      <stop offset="5%" stopColor="var(--color-sage-text)" stopOpacity={0.45} />
+                      <stop offset="95%" stopColor="var(--color-sage-text)" stopOpacity={0.02} />
                     </linearGradient>
                     <linearGradient id="gradExpense" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#D95D52" stopOpacity={0.45} />
-                      <stop offset="95%" stopColor="#D95D52" stopOpacity={0.02} />
+                      <stop offset="5%" stopColor="var(--color-coral-text)" stopOpacity={0.45} />
+                      <stop offset="95%" stopColor="var(--color-coral-text)" stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />
@@ -381,12 +391,12 @@ export default function RelatoriosPage() {
                     tickLine={false}
                     axisLine={false}
                     width={64}
-                    tickFormatter={(v) => `R$${v}`}
+                    tickFormatter={formatChartAxis}
                   />
                   <ChartTooltip
                     content={
                       <ChartTooltipContent
-                        valueFormatter={formatBrlFromNumber}
+                        valueFormatter={formatChartTooltip}
                       />
                     }
                   />
@@ -395,7 +405,7 @@ export default function RelatoriosPage() {
                     type="monotone"
                     dataKey="incomeBrl"
                     name="incomeBrl"
-                    stroke="#3B9B6D"
+                    stroke="var(--color-sage-text)"
                     strokeWidth={2.5}
                     fill="url(#gradIncome)"
                   />
@@ -403,7 +413,7 @@ export default function RelatoriosPage() {
                     type="monotone"
                     dataKey="expenseBrl"
                     name="expenseBrl"
-                    stroke="#D95D52"
+                    stroke="var(--color-coral-text)"
                     strokeWidth={2.5}
                     fill="url(#gradExpense)"
                   />
@@ -437,7 +447,7 @@ export default function RelatoriosPage() {
                       content={
                         <ChartTooltipContent
                           hideLabel
-                          valueFormatter={formatBrlFromNumber}
+                          valueFormatter={formatChartTooltip}
                         />
                       }
                     />
@@ -508,7 +518,7 @@ export default function RelatoriosPage() {
                     type="number"
                     tickLine={false}
                     axisLine={false}
-                    tickFormatter={(v) => `R$${v}`}
+                    tickFormatter={formatChartAxis}
                   />
                   <YAxis
                     type="category"
@@ -520,7 +530,7 @@ export default function RelatoriosPage() {
                   <ChartTooltip
                     content={
                       <ChartTooltipContent
-                        valueFormatter={formatBrlFromNumber}
+                        valueFormatter={formatChartTooltip}
                       />
                     }
                   />
@@ -560,12 +570,12 @@ export default function RelatoriosPage() {
                     tickLine={false}
                     axisLine={false}
                     width={58}
-                    tickFormatter={(v) => `R$${v}`}
+                    tickFormatter={formatChartAxis}
                   />
                   <ChartTooltip
                     content={
                       <ChartTooltipContent
-                        valueFormatter={formatBrlFromNumber}
+                        valueFormatter={formatChartTooltip}
                       />
                     }
                   />
@@ -573,13 +583,13 @@ export default function RelatoriosPage() {
                   <Bar
                     dataKey="pixDebitBrl"
                     name="pixDebitBrl"
-                    fill="#7C6CE0"
+                    fill="var(--color-accent)"
                     radius={[6, 6, 0, 0]}
                   />
                   <Bar
                     dataKey="creditBrl"
                     name="creditBrl"
-                    fill="#D98A2B"
+                    fill="var(--color-amber-text)"
                     radius={[6, 6, 0, 0]}
                   />
                 </BarChart>
@@ -613,19 +623,19 @@ export default function RelatoriosPage() {
                     tickLine={false}
                     axisLine={false}
                     width={58}
-                    tickFormatter={(v) => `R$${v}`}
+                    tickFormatter={formatChartAxis}
                   />
                   <ChartTooltip
                     content={
                       <ChartTooltipContent
-                        valueFormatter={formatBrlFromNumber}
+                        valueFormatter={formatChartTooltip}
                       />
                     }
                   />
                   <Bar
                     dataKey="amountBrl"
                     name="amountBrl"
-                    fill="#A95CA3"
+                    fill="var(--color-primary)"
                     radius={[8, 8, 0, 0]}
                   />
                 </BarChart>
@@ -659,12 +669,12 @@ export default function RelatoriosPage() {
                     tickLine={false}
                     axisLine={false}
                     width={64}
-                    tickFormatter={(v) => `R$${v}`}
+                    tickFormatter={formatChartAxis}
                   />
                   <ChartTooltip
                     content={
                       <ChartTooltipContent
-                        valueFormatter={formatBrlFromNumber}
+                        valueFormatter={formatChartTooltip}
                       />
                     }
                   />
@@ -672,9 +682,9 @@ export default function RelatoriosPage() {
                     type="monotone"
                     dataKey="cumulativeNetBrl"
                     name="cumulativeNetBrl"
-                    stroke="#3B82B6"
+                    stroke="var(--color-accent)"
                     strokeWidth={3}
-                    dot={{ r: 4, fill: "#3B82B6" }}
+                    dot={{ r: 4, fill: "var(--color-accent)" }}
                     activeDot={{ r: 6 }}
                   />
                 </LineChart>
@@ -718,7 +728,7 @@ export default function RelatoriosPage() {
                             {tx.description}
                           </p>
                           <div className="flex flex-wrap items-center gap-1.5 text-xs text-text-secondary">
-                            <span>{tx.date}</span>
+                            <span>{tx.date.split("-").reverse().join("/")}</span>
                             <span>•</span>
                             <Badge variant="outline">
                               {env ? env.name : "Saldo Livre"}
@@ -727,7 +737,7 @@ export default function RelatoriosPage() {
                         </div>
                       </div>
                       <span className="font-display text-sm sm:text-base font-bold text-coral-text tabular-nums shrink-0">
-                        {isPrivate ? "R$ ••••" : formatCents(tx.amount_cents)}
+                        {formatPrivateCents(tx.amount_cents)}
                       </span>
                     </div>
                   );
@@ -761,9 +771,10 @@ export default function RelatoriosPage() {
           </CardHeader>
           <CardContent>
             {futureInstallmentGroups.length === 0 ? (
-              <p className="py-4 text-center text-sm text-text-secondary">
-                Nenhuma parcela futura em aberto nos próximos meses.
-              </p>
+              <div className="flex flex-col items-center gap-2 py-5 text-center text-sm text-text-secondary">
+                <BefinMascot pose="sleeping" mood="calm" size="md" />
+                <p>Nenhuma parcela futura em aberto nos próximos meses.</p>
+              </div>
             ) : (
               <div className="flex flex-col gap-3">
                 {futureInstallmentGroups.map((group) => (
@@ -818,53 +829,12 @@ export default function RelatoriosPage() {
 
       {/* Histórico de Rendimentos */}
       <motion.section variants={staggerItem}>
-        <Card>
-          <CardHeader>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <CardTitle as="h2" className="flex items-center gap-2 text-lg">
-                  <Sparkle size={18} weight="duotone" className="text-sage-text" />
-                  Histórico de Rendimentos
-                </CardTitle>
-                <CardDescription>
-                  Total acumulado enviado para a Reserva de Emergência via conciliação.
-                </CardDescription>
-              </div>
-              <Badge variant="sage" className="tabular-nums">
-                Acumulado: {formatPrivateCents(yieldHistory.totalSentCents)}
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {yieldHistory.entries.length === 0 ? (
-              <p className="py-4 text-center text-sm text-text-secondary">
-                Nenhum rendimento enviado para a Reserva até o momento.
-              </p>
-            ) : (
-              <div className="flex flex-col gap-2">
-                {yieldHistory.entries.slice(0, 6).map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-canvas px-3.5 py-2.5 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-primary">
-                        {entry.description}
-                      </p>
-                      <span className="text-text-secondary tabular-nums">
-                        {entry.date.split("-").reverse().join("/")} • {entry.envelopeName}
-                      </span>
-                    </div>
-                    <Badge variant="sage" className="tabular-nums shrink-0">
-                      {isPrivate ? "" : "+"}
-                      {formatPrivateCents(entry.amountCents)}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <YieldHistoryCard
+          yieldHistory={yieldHistory}
+          isPrivate={isPrivate}
+          formatPrivateCents={formatPrivateCents}
+          maxEntries={6}
+        />
       </motion.section>
     </motion.div>
   );
@@ -872,8 +842,9 @@ export default function RelatoriosPage() {
 
 function EmptyChartState() {
   return (
-    <div className="flex h-[200px] items-center justify-center rounded-2xl border border-dashed border-border-subtle text-sm text-text-secondary">
-      Sem lançamentos suficientes neste período.
+    <div className="flex h-[210px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border-subtle px-4 text-center text-sm text-text-secondary">
+      <BefinMascot pose="detective" mood="curious" size="md" />
+      <p>Sem lançamentos suficientes neste período.</p>
     </div>
   );
 }

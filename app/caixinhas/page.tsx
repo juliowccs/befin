@@ -16,6 +16,7 @@ import {
   Sparkle,
   Trash,
 } from "@phosphor-icons/react";
+import { BefinMascot } from "@/components/brand/befin-mascot";
 import { DistributeDialog } from "@/components/envelopes/distribute-dialog";
 import { SegmentedBar } from "@/components/envelopes/segmented-bar";
 import { useAppShell } from "@/components/layout/app-shell";
@@ -73,6 +74,19 @@ export default function CaixinhasPage() {
     [recentDeletions]
   );
 
+  const txCountByEnvelope = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const tx of transactions) {
+      if (tx.from_envelope_id) {
+        counts.set(tx.from_envelope_id, (counts.get(tx.from_envelope_id) ?? 0) + 1);
+      }
+      if (tx.to_envelope_id && tx.to_envelope_id !== tx.from_envelope_id) {
+        counts.set(tx.to_envelope_id, (counts.get(tx.to_envelope_id) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [transactions]);
+
   const [isDistributeOpen, setIsDistributeOpen] = React.useState(false);
   const [distributeSessionKey, setDistributeSessionKey] = React.useState(0);
 
@@ -98,6 +112,8 @@ export default function CaixinhasPage() {
         restoreMessage: `Caixinha "${target.name}" restaurada`,
         onUndo: () => restoreEnvelope(target.id),
       });
+    } catch {
+      toast.error("Não foi possível excluir a caixinha.");
     } finally {
       deleteEnvelopeLockRef.current = false;
       setIsDeletingEnvelope(false);
@@ -143,7 +159,7 @@ export default function CaixinhasPage() {
         <div className="flex flex-wrap gap-2">
           {deletedEnvelopesCount > 0 && (
             <Link href="/configuracoes?tab=data#ultimas-exclusoes">
-              <Button variant="ghost" size="sm" className="cursor-pointer">
+              <Button variant="ghost" size="sm">
                 <ArrowCounterClockwise size={15} weight="bold" />
                 Excluídas ({deletedEnvelopesCount})
               </Button>
@@ -177,7 +193,13 @@ export default function CaixinhasPage() {
       </div>
 
       {/* Summary & Segmented Bar */}
-      <Card>
+      <Card className="relative sm:mt-3">
+        <BefinMascot
+          pose="peeking"
+          mood="calm"
+          size="sm"
+          className="pointer-events-none absolute -top-9 right-6 hidden sm:block"
+        />
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
@@ -204,6 +226,7 @@ export default function CaixinhasPage() {
       {envelopes.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
+            <BefinMascot pose="envelope" mood="resting" size="lg" />
             <p className="text-sm text-text-secondary">
               Crie suas caixinhas para dividir o dinheiro que está nos bancos.
             </p>
@@ -225,10 +248,7 @@ export default function CaixinhasPage() {
               const style = getEnvelopeColorStyle(env.color);
               const IconComp = getEnvelopeIcon(env.icon);
               const balance = snapshot.envelopeBalances[env.id] ?? 0;
-              const envTxCount = transactions.filter(
-                (tx) =>
-                  tx.from_envelope_id === env.id || tx.to_envelope_id === env.id
-              ).length;
+              const envTxCount = txCountByEnvelope.get(env.id) ?? 0;
 
               return (
                 <motion.div
@@ -284,7 +304,7 @@ export default function CaixinhasPage() {
                         variant="ghost"
                         aria-label={`Excluir ${env.name}`}
                         onClick={() => setDeletingEnvelope(env)}
-                        className="text-coral-text hover:bg-coral-bg/70 cursor-pointer"
+                        className="text-coral-text hover:bg-coral-bg/70"
                       >
                         <Trash size={16} />
                       </Button>
@@ -389,7 +409,6 @@ export default function CaixinhasPage() {
             variant="outline"
             disabled={isDeletingEnvelope}
             onClick={() => setDeletingEnvelope(null)}
-            className="cursor-pointer"
           >
             Cancelar
           </Button>
@@ -398,7 +417,6 @@ export default function CaixinhasPage() {
             variant="coral"
             disabled={isDeletingEnvelope}
             onClick={() => void handleConfirmDeleteEnvelope()}
-            className="cursor-pointer"
           >
             {isDeletingEnvelope ? "Excluindo..." : "Excluir"}
           </Button>
@@ -436,24 +454,28 @@ function EnvelopeForm({
   const isEmergencyFund = useWatch({ control, name: "isEmergencyFund" });
 
   const onSubmit = async (values: EnvelopeFormValues) => {
-    if (envelope) {
-      await updateEnvelope(envelope.id, {
-        name: values.name,
-        color: values.color,
-        icon: values.icon,
-        is_emergency_fund: values.isEmergencyFund,
-      });
-      toast.success("Caixinha atualizada");
-    } else {
-      await addEnvelope({
-        name: values.name,
-        color: values.color,
-        icon: values.icon,
-        is_emergency_fund: values.isEmergencyFund,
-      });
-      toast.success("Caixinha criada");
+    try {
+      if (envelope) {
+        await updateEnvelope(envelope.id, {
+          name: values.name,
+          color: values.color,
+          icon: values.icon,
+          is_emergency_fund: values.isEmergencyFund,
+        });
+        toast.success("Caixinha atualizada");
+      } else {
+        await addEnvelope({
+          name: values.name,
+          color: values.color,
+          icon: values.icon,
+          is_emergency_fund: values.isEmergencyFund,
+        });
+        toast.success("Caixinha criada");
+      }
+      onClose();
+    } catch {
+      toast.error("Não foi possível salvar a caixinha.");
     }
-    onClose();
   };
 
   return (
@@ -495,6 +517,7 @@ function EnvelopeForm({
               <button
                 key={item.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setValue("color", item.id)}
                 className={cn(
                   "flex flex-col items-center gap-1 rounded-2xl border p-2 text-[11px] font-semibold transition-all cursor-pointer",
@@ -526,6 +549,7 @@ function EnvelopeForm({
                 key={opt.id}
                 type="button"
                 title={opt.label}
+                aria-pressed={active}
                 onClick={() => setValue("icon", opt.id)}
                 className={cn(
                   "flex flex-col items-center justify-center gap-1 rounded-2xl border p-2 text-[10px] font-semibold transition-all cursor-pointer",
@@ -542,11 +566,12 @@ function EnvelopeForm({
         </div>
       </div>
 
-      <div
-        onClick={() => setValue("isEmergencyFund", !isEmergencyFund)}
+      <label
+        htmlFor="env-emergency-fund"
         className="flex items-start gap-3 rounded-2xl border border-border-subtle bg-sage-bg/35 p-3.5 cursor-pointer"
       >
         <Checkbox
+          id="env-emergency-fund"
           checked={isEmergencyFund}
           onCheckedChange={(checked) => setValue("isEmergencyFund", checked === true)}
           aria-label="Marcar como Reserva de Emergência"
@@ -560,7 +585,7 @@ function EnvelopeForm({
             enviadas para esta caixinha com 1 clique.
           </p>
         </div>
-      </div>
+      </label>
 
       <DialogFooter className="mt-2">
         <Button type="button" variant="ghost" onClick={onClose}>

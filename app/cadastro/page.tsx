@@ -5,11 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Eye,
+  EyeSlash,
   GoogleLogo,
   LockSimple,
   UserPlus,
 } from "@phosphor-icons/react";
 import { BefinMark, BefinWordmark } from "@/components/brand/befin-logo";
+import { BefinMascot } from "@/components/brand/befin-mascot";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -24,12 +27,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/src/lib/auth-client";
+import { translateAuthError } from "@/src/lib/auth-errors";
 import { type SignUpFormValues, signUpSchema } from "@/src/lib/schemas/auth";
 
 export default function CadastroPage() {
   const router = useRouter();
   const [serverError, setServerError] = React.useState<string | null>(null);
   const [isGoogleLoading, setIsGoogleLoading] = React.useState(false);
+  const [showPassword, setShowPassword] = React.useState(false);
 
   const {
     register,
@@ -46,7 +51,7 @@ export default function CadastroPage() {
     },
   });
 
-  const isLoading = isSubmitting || isGoogleLoading;
+  const isBusy = isSubmitting || isGoogleLoading;
 
   const onSignUp = async (values: SignUpFormValues) => {
     setServerError(null);
@@ -61,8 +66,10 @@ export default function CadastroPage() {
       });
       if (result.error) {
         setServerError(
-          result.error.message ||
+          translateAuthError(
+            result.error,
             "Não foi possível criar sua conta. Verifique os dados.",
+          ),
         );
         return;
       }
@@ -83,8 +90,10 @@ export default function CadastroPage() {
       });
       if (result?.error) {
         setServerError(
-          result.error.message ||
+          translateAuthError(
+            result.error,
             "Cadastro com Google indisponível no momento. Verifique as credenciais OAuth.",
+          ),
         );
       }
     } catch {
@@ -112,6 +121,12 @@ export default function CadastroPage() {
         </Link>
       </div>
 
+      <BefinMascot
+        pose="peeking"
+        mood="calm"
+        size="md"
+        className="pointer-events-none relative z-10 mx-auto -mb-2.5"
+      />
       <Card className="border-border-subtle">
         <CardHeader>
           <CardTitle className="text-2xl">Criar conta no befin</CardTitle>
@@ -135,10 +150,10 @@ export default function CadastroPage() {
             variant="outline"
             className="w-full"
             onClick={handleGoogleSignUp}
-            disabled={isLoading}
+            disabled={isBusy}
           >
             <GoogleLogo size={18} weight="bold" />
-            Cadastrar com Google
+            {isGoogleLoading ? "Conectando com Google..." : "Cadastrar com Google"}
           </Button>
 
           <div className="relative flex items-center py-1">
@@ -162,10 +177,14 @@ export default function CadastroPage() {
                 autoComplete="nickname"
                 placeholder="Ex: Ana"
                 aria-invalid={Boolean(errors.name)}
+                aria-describedby={errors.name ? "signup-name-error" : undefined}
                 {...register("name")}
               />
               {errors.name && (
-                <p className="text-xs font-medium text-coral-text">
+                <p
+                  id="signup-name-error"
+                  className="text-xs font-medium text-coral-text"
+                >
                   {errors.name.message}
                 </p>
               )}
@@ -179,10 +198,14 @@ export default function CadastroPage() {
                 autoComplete="email"
                 placeholder="voce@exemplo.com"
                 aria-invalid={Boolean(errors.email)}
+                aria-describedby={errors.email ? "signup-email-error" : undefined}
                 {...register("email")}
               />
               {errors.email && (
-                <p className="text-xs font-medium text-coral-text">
+                <p
+                  id="signup-email-error"
+                  className="text-xs font-medium text-coral-text"
+                >
                   {errors.email.message}
                 </p>
               )}
@@ -190,46 +213,75 @@ export default function CadastroPage() {
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="signup-password">Senha (mínimo 8 caracteres)</Label>
-              <Input
-                id="signup-password"
-                type="password"
-                autoComplete="new-password"
-                placeholder="Mínimo 8 caracteres"
-                aria-invalid={Boolean(errors.password)}
-                {...register("password")}
-              />
+              <div className="relative">
+                <Input
+                  id="signup-password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
+                  placeholder="Mínimo 8 caracteres"
+                  className="pr-10"
+                  aria-invalid={Boolean(errors.password)}
+                  aria-describedby={
+                    errors.password ? "signup-password-error" : undefined
+                  }
+                  {...register("password")}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Ocultar senha" : "Ver senha"}
+                  className="absolute inset-y-0 right-0 flex cursor-pointer items-center px-3 text-text-secondary hover:text-primary"
+                >
+                  {showPassword ? (
+                    <EyeSlash size={18} weight="bold" />
+                  ) : (
+                    <Eye size={18} weight="bold" />
+                  )}
+                </button>
+              </div>
               {errors.password && (
-                <p className="text-xs font-medium text-coral-text">
+                <p
+                  id="signup-password-error"
+                  className="text-xs font-medium text-coral-text"
+                >
                   {errors.password.message}
                 </p>
               )}
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-border-subtle bg-canvas p-3 text-xs leading-relaxed text-text-secondary">
+              <div className="flex items-start gap-2.5 rounded-2xl border border-border-subtle bg-canvas p-3 text-xs leading-relaxed text-text-secondary">
                 <Controller
                   control={control}
                   name="acceptedLgpd"
                   render={({ field }) => (
                     <Checkbox
+                      id="signup-lgpd"
                       checked={field.value}
                       onCheckedChange={(checked) =>
                         field.onChange(checked === true)
                       }
-                      aria-label="Aceitar Política de Privacidade e Termos de Uso"
+                      aria-invalid={Boolean(errors.acceptedLgpd)}
+                      aria-describedby={
+                        errors.acceptedLgpd ? "signup-lgpd-error" : undefined
+                      }
                       className="mt-0.5"
                     />
                   )}
                 />
-                <span>
-                  Li e concordo com a{" "}
+                <div className="flex-1">
+                  <label htmlFor="signup-lgpd" className="cursor-pointer">
+                    Li e concordo com a{" "}
+                  </label>
                   <Link
                     href="/privacidade"
                     className="font-semibold text-primary underline"
                   >
                     Política de Privacidade (LGPD)
                   </Link>{" "}
-                  e os{" "}
+                  <label htmlFor="signup-lgpd" className="cursor-pointer">
+                    e os{" "}
+                  </label>
                   <Link
                     href="/termos"
                     className="font-semibold text-primary underline"
@@ -237,10 +289,13 @@ export default function CadastroPage() {
                     Termos de Uso
                   </Link>
                   .
-                </span>
-              </label>
+                </div>
+              </div>
               {errors.acceptedLgpd && (
-                <p className="text-xs font-medium text-coral-text">
+                <p
+                  id="signup-lgpd-error"
+                  className="text-xs font-medium text-coral-text"
+                >
                   {errors.acceptedLgpd.message}
                 </p>
               )}
@@ -255,9 +310,9 @@ export default function CadastroPage() {
               </p>
             )}
 
-            <Button type="submit" className="w-full" disabled={isLoading}>
+            <Button type="submit" className="w-full" disabled={isBusy}>
               <UserPlus size={16} weight="bold" />
-              {isLoading ? "Criando conta..." : "Criar minha conta"}
+              {isSubmitting ? "Criando conta..." : "Criar minha conta"}
             </Button>
           </form>
 

@@ -2,11 +2,28 @@
 
 import * as React from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+import { toast } from "sonner";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Funnel, ShieldCheck } from "@phosphor-icons/react";
-import { TransactionDetailDrawer } from "@/components/transactions/transaction-detail-drawer";
+import { BefinMascot } from "@/components/brand/befin-mascot";
 import { TransactionRow } from "@/components/transactions/transaction-row";
 import { DateRangeFilter } from "@/components/transactions/date-range-filter";
+
+const NewTransactionDialog = dynamic(
+  () =>
+    import("@/components/transactions/new-transaction-dialog").then(
+      (m) => m.NewTransactionDialog
+    ),
+  { ssr: false }
+);
+const TransactionDetailDrawer = dynamic(
+  () =>
+    import("@/components/transactions/transaction-detail-drawer").then(
+      (m) => m.TransactionDetailDrawer
+    ),
+  { ssr: false }
+);
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,26 +38,22 @@ import { useBefinData } from "@/hooks/use-befin-data";
 import { usePrivacyMode } from "@/hooks/use-privacy-mode";
 import { getEnvelopeColorStyle, getEnvelopeIcon } from "@/lib/envelope-styles";
 import {
+  deleteTransaction,
+  restoreTransaction,
+  settleTransactionsInDb,
+} from "@/lib/db";
+import { showUndoDeleteToast } from "@/lib/undo-toast";
+import {
   filterEnvelopeTransactions,
   type TransactionRecord,
   type TransactionType,
 } from "@/lib/ledger";
 
 const TYPE_OPTIONS: MultiSelectOption[] = [
-  { value: "INCOME", label: "Entradas" },
-  { value: "EXPENSE", label: "Saídas" },
+  { value: "EXPENSE", label: "Gastos" },
+  { value: "INCOME", label: "Receitas" },
   { value: "TRANSFER", label: "Transferências" },
 ];
-
-function formatMonthLabel(monthKey: string): string {
-  const [year, month] = monthKey.split("-");
-  if (!year || !month) return monthKey;
-  const date = new Date(Number(year), Number(month) - 1, 1);
-  return new Intl.DateTimeFormat("pt-BR", {
-    month: "long",
-    year: "numeric",
-  }).format(date);
-}
 
 export default function CaixinhaExtratoPage() {
   const params = useParams<{ id: string }>();
@@ -53,10 +66,13 @@ export default function CaixinhaExtratoPage() {
   const [startDate, setStartDate] = React.useState<string>("");
   const [endDate, setEndDate] = React.useState<string>("");
   const [typeFilter, setTypeFilter] = React.useState<TransactionType[]>([]);
-  const [detailTransactions, setDetailTransactions] = React.useState<
-    TransactionRecord[]
-  >([]);
+  const [detailIds, setDetailIds] = React.useState<string[]>([]);
   const [isDetailOpen, setIsDetailOpen] = React.useState(false);
+  const [editingTransaction, setEditingTransaction] =
+    React.useState<TransactionRecord | null>(null);
+  const [editSessionKey, setEditSessionKey] = React.useState(0);
+  const [isSettling, setIsSettling] = React.useState(false);
+  const settleLockRef = React.useRef(false);
 
   const envelope = React.useMemo(
     () => envelopes.find((e) => e.id === envelopeId) ?? null,
@@ -78,6 +94,19 @@ export default function CaixinhaExtratoPage() {
     [thirdParties]
   );
 
+  const transactionsById = React.useMemo(
+    () => Object.fromEntries(transactions.map((tx) => [tx.id, tx])),
+    [transactions]
+  );
+
+  const detailTransactions = React.useMemo(
+    () =>
+      detailIds
+        .map((id) => transactionsById[id])
+        .filter((tx): tx is TransactionRecord => Boolean(tx)),
+    [detailIds, transactionsById]
+  );
+
   const allEnvelopeTransactions = React.useMemo(
     () => filterEnvelopeTransactions(transactions, envelopeId),
     [transactions, envelopeId]
@@ -94,8 +123,40 @@ export default function CaixinhaExtratoPage() {
   );
 
   const handleOpenDetail = (tx: TransactionRecord) => {
-    setDetailTransactions([tx]);
+    setDetailIds([tx.id]);
     setIsDetailOpen(true);
+  };
+
+  const handleSettleIds = async (ids: string[]) => {
+    if (ids.length === 0 || settleLockRef.current) return;
+    settleLockRef.current = true;
+    setIsSettling(true);
+    try {
+      await settleTransactionsInDb(ids);
+      toast.success(
+        ids.length === 1
+          ? "Lançamento quitado"
+          : `${ids.length} lançamentos quitados`
+      );
+    } catch {
+      toast.error("Não foi possível quitar os lançamentos.");
+    } finally {
+      settleLockRef.current = false;
+      setIsSettling(false);
+    }
+  };
+
+  const handleDeleteTransaction = async (item: TransactionRecord) => {
+    try {
+      await deleteTransaction(item.id);
+      showUndoDeleteToast({
+        message: "Movimentação excluída",
+        restoreMessage: "Movimentação restaurada",
+        onUndo: () => restoreTransaction(item.id),
+      });
+    } catch {
+      toast.error("Não foi possível excluir a movimentação.");
+    }
   };
 
   if (isLoading) {
@@ -110,15 +171,16 @@ export default function CaixinhaExtratoPage() {
   if (!envelope) {
     return (
       <Card>
-        <CardHeader>
+        <CardHeader className="items-center text-center">
+          <BefinMascot pose="detective" mood="curious" size="md" />
           <CardTitle>Caixinha não encontrada</CardTitle>
           <CardDescription>
             Esta caixinha pode ter sido removida ou não existe.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex justify-center">
           <Link href="/caixinhas">
-            <Button variant="outline" className="cursor-pointer">
+            <Button variant="outline">
               <ArrowLeft className="h-4 w-4" />
               Voltar para Caixinhas
             </Button>
@@ -136,7 +198,7 @@ export default function CaixinhaExtratoPage() {
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between gap-3">
         <Link href="/caixinhas">
-          <Button variant="ghost" size="sm" className="cursor-pointer">
+          <Button variant="ghost" size="sm">
             <ArrowLeft className="h-4 w-4" />
             Voltar
           </Button>
@@ -218,6 +280,7 @@ export default function CaixinhaExtratoPage() {
         <CardContent className="p-0">
           {filteredTransactions.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
+              <BefinMascot pose="detective" mood="curious" size="md" />
               <p className="text-sm font-medium text-primary">
                 Nenhuma movimentação encontrada
               </p>
@@ -254,14 +317,37 @@ export default function CaixinhaExtratoPage() {
         </CardContent>
       </Card>
 
-      <TransactionDetailDrawer
-        open={isDetailOpen}
-        onOpenChange={setIsDetailOpen}
-        transactions={detailTransactions}
-        envelopesById={envelopesById}
-        banksById={banksById}
-        thirdPartiesById={thirdPartiesById}
-      />
+      {Boolean(editingTransaction) && (
+        <NewTransactionDialog
+          open={Boolean(editingTransaction)}
+          onOpenChange={(open) => {
+            if (!open) setEditingTransaction(null);
+          }}
+          transaction={editingTransaction}
+          sessionKey={editSessionKey}
+        />
+      )}
+
+      {isDetailOpen && (
+        <TransactionDetailDrawer
+          open={isDetailOpen}
+          onOpenChange={(open) => {
+            setIsDetailOpen(open);
+            if (!open) setDetailIds([]);
+          }}
+          transactions={detailTransactions}
+          envelopesById={envelopesById}
+          banksById={banksById}
+          thirdPartiesById={thirdPartiesById}
+          onEdit={(item) => {
+            setEditingTransaction(item);
+            setEditSessionKey((k) => k + 1);
+          }}
+          onDelete={handleDeleteTransaction}
+          onSettle={handleSettleIds}
+          isSettling={isSettling}
+        />
+      )}
     </div>
   );
 }

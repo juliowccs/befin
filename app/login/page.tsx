@@ -7,6 +7,7 @@ import { ArrowLeft, Eye, EyeSlash, GoogleLogo, SignIn } from "@phosphor-icons/re
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { BefinMark, BefinWordmark } from "@/components/brand/befin-logo";
+import { BefinMascot } from "@/components/brand/befin-mascot";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -18,49 +19,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/src/lib/auth-client";
+import { translateAuthError } from "@/src/lib/auth-errors";
 import { type LoginFormValues, loginSchema } from "@/src/lib/schemas/auth";
-
-function translateAuthError(
-  error: { code?: string; message?: string } | null | undefined,
-  fallback: string,
-): string {
-  if (!error) return fallback;
-
-  const code = error.code?.toUpperCase() ?? "";
-  const message = error.message?.toLowerCase() ?? "";
-
-  if (
-    code === "INVALID_EMAIL_OR_PASSWORD" ||
-    message.includes("invalid email or password") ||
-    message.includes("invalid credentials")
-  ) {
-    return "E-mail ou senha inválidos. Tente novamente.";
-  }
-  if (code === "USER_NOT_FOUND" || message.includes("user not found")) {
-    return "Nenhuma conta encontrada com este e-mail.";
-  }
-  if (
-    code === "EMAIL_NOT_VERIFIED" ||
-    message.includes("email not verified")
-  ) {
-    return "E-mail ainda não verificado. Verifique sua caixa de entrada.";
-  }
-  if (
-    code === "TOO_MANY_REQUESTS" ||
-    message.includes("too many requests") ||
-    message.includes("rate limit")
-  ) {
-    return "Muitas tentativas. Aguarde um momento e tente novamente.";
-  }
-  if (
-    code === "ACCOUNT_NOT_FOUND" ||
-    message.includes("account not found")
-  ) {
-    return "Conta não encontrada. Tente entrar com outro método.";
-  }
-
-  return fallback;
-}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -80,7 +40,7 @@ export default function LoginPage() {
     },
   });
 
-  const isLoading = isSubmitting || isGoogleLoading;
+  const isBusy = isSubmitting || isGoogleLoading;
 
   const onEmailLogin = async (values: LoginFormValues) => {
     setServerError(null);
@@ -146,6 +106,12 @@ export default function LoginPage() {
         </Link>
       </div>
 
+      <BefinMascot
+        pose="peeking"
+        mood="calm"
+        size="md"
+        className="pointer-events-none relative z-10 mx-auto -mb-2.5"
+      />
       <Card className="border-border-subtle">
         <CardHeader>
           <CardTitle className="text-2xl">Entrar no befin</CardTitle>
@@ -160,10 +126,10 @@ export default function LoginPage() {
             variant="outline"
             className="w-full"
             onClick={handleGoogleLogin}
-            disabled={isLoading}
+            disabled={isBusy}
           >
             <GoogleLogo size={18} weight="bold" />
-            Continuar com Google
+            {isGoogleLoading ? "Conectando com Google..." : "Continuar com Google"}
           </Button>
 
           <div className="relative flex items-center py-1">
@@ -185,10 +151,14 @@ export default function LoginPage() {
                 autoComplete="email"
                 placeholder="voce@exemplo.com"
                 aria-invalid={Boolean(errors.email)}
+                aria-describedby={errors.email ? "login-email-error" : undefined}
                 {...register("email")}
               />
               {errors.email && (
-                <p className="text-xs font-medium text-coral-text">
+                <p
+                  id="login-email-error"
+                  className="text-xs font-medium text-coral-text"
+                >
                   {errors.email.message}
                 </p>
               )}
@@ -204,6 +174,9 @@ export default function LoginPage() {
                   placeholder="••••••••"
                   className="pr-10"
                   aria-invalid={Boolean(errors.password)}
+                  aria-describedby={
+                    errors.password ? "login-password-error" : undefined
+                  }
                   {...register("password")}
                 />
                 <button
@@ -220,7 +193,10 @@ export default function LoginPage() {
                 </button>
               </div>
               {errors.password && (
-                <p className="text-xs font-medium text-coral-text">
+                <p
+                  id="login-password-error"
+                  className="text-xs font-medium text-coral-text"
+                >
                   {errors.password.message}
                 </p>
               )}
@@ -235,9 +211,9 @@ export default function LoginPage() {
               </p>
             )}
 
-            <Button type="submit" className="w-full" disabled={isLoading}>
+            <Button type="submit" className="w-full" disabled={isBusy}>
               <SignIn size={16} weight="bold" />
-              {isLoading ? "Entrando..." : "Entrar com e-mail"}
+              {isSubmitting ? "Entrando..." : "Entrar com e-mail"}
             </Button>
           </form>
 
