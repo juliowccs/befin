@@ -447,17 +447,19 @@ export function TransactionDetailDrawer({
   };
 
   const renderGroupView = () => {
-    const totalCents = transactions.reduce(
-      (sum, tx) => sum + tx.amount_cents,
-      0
-    );
+    const getSignedAmountCents = (tx: (typeof transactions)[number]) => {
+      if (tx.type === "INCOME") return tx.amount_cents;
+      if (tx.type === "EXPENSE") return -tx.amount_cents;
+      return 0;
+    };
+    const sumSignedCents = (txs: typeof transactions) =>
+      txs.reduce((sum, tx) => sum + getSignedAmountCents(tx), 0);
+
+    const totalCents = sumSignedCents(transactions);
     const pendingTxs = transactions.filter((tx) => tx.status === "PENDING");
     const paidTxs = transactions.filter((tx) => tx.status === "PAID");
-    const pendingCents = pendingTxs.reduce(
-      (sum, tx) => sum + tx.amount_cents,
-      0
-    );
-    const paidCents = paidTxs.reduce((sum, tx) => sum + tx.amount_cents, 0);
+    const pendingCents = sumSignedCents(pendingTxs);
+    const paidCents = sumSignedCents(paidTxs);
     const pendingIds = pendingTxs.map((tx) => tx.id);
 
     return (
