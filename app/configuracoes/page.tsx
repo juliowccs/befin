@@ -43,7 +43,18 @@ function ConfiguracoesContent() {
 
 export default function ConfiguracoesPage() {
   return (
-    <React.Suspense fallback={null}>
+    <React.Suspense
+      fallback={
+        <div
+          className="flex flex-col gap-6 pb-8"
+          aria-busy="true"
+          aria-label="Carregando configurações"
+        >
+          <div className="h-11 w-48 animate-pulse rounded-2xl bg-surface-lavender/60" />
+          <div className="h-64 w-full animate-pulse rounded-3xl bg-surface" />
+        </div>
+      }
+    >
       <ConfiguracoesContent />
     </React.Suspense>
   );
