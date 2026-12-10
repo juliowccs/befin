@@ -366,7 +366,58 @@
   }
 }
 
+/* ── Befin Mascot subtle motion ────────────────────────────────── */
+.mascot-breathe {
+  transform-origin: 100px 135px;
+  animation: mascot-breathe 4.2s ease-in-out infinite;
+}
+
+.mascot-float {
+  transform-origin: center;
+  animation: mascot-float 3.2s ease-in-out infinite;
+}
+
+.mascot-tail {
+  transform-origin: 72px 154px;
+  animation: mascot-tail-sway 3.6s ease-in-out infinite;
+}
+
+@keyframes mascot-breathe {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes mascot-float {
+  0%, 100% {
+    transform: translateY(0px);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+@keyframes mascot-tail-sway {
+  0%, 100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .mascot-breathe,
+  .mascot-float,
+  .mascot-tail {
+    animation: none !important;
+  }
+
   .t-backdrop,
   .t-modal,
   .t-drawer,
