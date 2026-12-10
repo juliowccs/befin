@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { ArrowLeft, ShieldCheck } from "@phosphor-icons/react/dist/ssr";
-import { BefinMark, BefinWordmark } from "@/components/brand/befin-logo";
+import { ShieldCheck } from "@phosphor-icons/react/dist/ssr";
+import { LegalHeader } from "@/components/legal/legal-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const metadata: Metadata = {
@@ -11,19 +10,7 @@ export const metadata: Metadata = {
 export default function PrivacidadePage() {
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-6 px-4 py-10 sm:px-6">
-      <div className="flex items-center justify-between">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 text-xs font-semibold text-text-secondary hover:text-primary"
-        >
-          <ArrowLeft size={14} weight="bold" />
-          Voltar ao início
-        </Link>
-        <Link href="/" className="flex items-center gap-2">
-          <BefinMark />
-          <BefinWordmark />
-        </Link>
-      </div>
+      <LegalHeader />
 
       <Card>
         <CardHeader>
