@@ -18,6 +18,27 @@ function normalizeSignedZero(value: number): number {
 }
 
 /**
+ * Checks whether an integer cent amount falls within optional PT-BR min/max price strings.
+ */
+export function matchesPriceRange(
+  amountCents: number,
+  minPrice: string,
+  maxPrice: string
+): boolean {
+  const trimmedMin = minPrice.trim();
+  const trimmedMax = maxPrice.trim();
+  if (trimmedMin !== "") {
+    const parsedMin = Math.abs(parseCentsInput(trimmedMin));
+    if (amountCents < parsedMin) return false;
+  }
+  if (trimmedMax !== "") {
+    const parsedMax = Math.abs(parseCentsInput(trimmedMax));
+    if (amountCents > parsedMax) return false;
+  }
+  return true;
+}
+
+/**
  * Formats an integer amount in cents as BRL currency (`pt-BR`).
  */
 export function formatCents(cents: number): string {

@@ -20,6 +20,7 @@ import {
 import { BefinMascot } from "@/components/brand/befin-mascot";
 import { TransactionRow } from "@/components/transactions/transaction-row";
 import { DateRangeFilter } from "@/components/transactions/date-range-filter";
+import { PriceRangeFilter } from "@/components/transactions/price-range-filter";
 
 const NewTransactionDialog = dynamic(
   () =>
@@ -67,6 +68,7 @@ import {
   buildWhatsAppShareUrl,
   formatThirdPartyBillingMessage,
 } from "@/lib/whatsapp-billing";
+import { matchesPriceRange } from "@/lib/money";
 import { editorialSpring } from "@/lib/motion";
 
 function ExtratoSkeleton() {
@@ -108,6 +110,8 @@ function ExtratoContent() {
   const { formatPrivateCents } = usePrivacyMode();
 
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [minPrice, setMinPrice] = React.useState("");
+  const [maxPrice, setMaxPrice] = React.useState("");
   const [typeFilter, setTypeFilter] = React.useState<TransactionType[]>([]);
   const [statusFilter, setStatusFilter] =
     React.useState<TransactionStatus[]>(initialStatus);
@@ -134,6 +138,8 @@ function ExtratoContent() {
     () =>
       JSON.stringify([
         searchQuery,
+        minPrice,
+        maxPrice,
         typeFilter,
         statusFilter,
         paymentMethodFilter,
@@ -144,6 +150,8 @@ function ExtratoContent() {
       ]),
     [
       searchQuery,
+      minPrice,
+      maxPrice,
       typeFilter,
       statusFilter,
       paymentMethodFilter,
@@ -269,6 +277,7 @@ function ExtratoContent() {
     const q = searchQuery.trim().toLowerCase();
     return transactions.filter((tx) => {
       if (q && !tx.description.toLowerCase().includes(q)) return false;
+      if (!matchesPriceRange(tx.amount_cents, minPrice, maxPrice)) return false;
       if (typeFilter.length > 0 && !typeFilter.includes(tx.type)) return false;
       if (statusFilter.length > 0 && !statusFilter.includes(tx.status))
         return false;
@@ -306,6 +315,8 @@ function ExtratoContent() {
   }, [
     transactions,
     searchQuery,
+    minPrice,
+    maxPrice,
     typeFilter,
     statusFilter,
     paymentMethodFilter,
@@ -405,6 +416,8 @@ function ExtratoContent() {
 
   const hasActiveFilters =
     searchQuery.trim() !== "" ||
+    minPrice.trim() !== "" ||
+    maxPrice.trim() !== "" ||
     typeFilter.length > 0 ||
     statusFilter.length > 0 ||
     paymentMethodFilter.length > 0 ||
@@ -629,6 +642,8 @@ function ExtratoContent() {
                 type="button"
                 onClick={() => {
                   setSearchQuery("");
+                  setMinPrice("");
+                  setMaxPrice("");
                   setTypeFilter([]);
                   setStatusFilter([]);
                   setPaymentMethodFilter([]);
@@ -734,15 +749,26 @@ function ExtratoContent() {
             />
           </div>
 
-          <DateRangeFilter
-            startDate={startDate}
-            endDate={endDate}
-            onChange={(nextStart, nextEnd) => {
-              setStartDate(nextStart);
-              setEndDate(nextEnd);
-            }}
-            className="max-w-md"
-          />
+          <div className="flex flex-col sm:flex-row sm:items-start gap-2.5">
+            <DateRangeFilter
+              startDate={startDate}
+              endDate={endDate}
+              onChange={(nextStart, nextEnd) => {
+                setStartDate(nextStart);
+                setEndDate(nextEnd);
+              }}
+              className="flex-1 max-w-md"
+            />
+            <PriceRangeFilter
+              minPrice={minPrice}
+              maxPrice={maxPrice}
+              onChange={(nextMin, nextMax) => {
+                setMinPrice(nextMin);
+                setMaxPrice(nextMax);
+              }}
+              className="flex-1 max-w-md"
+            />
+          </div>
 
           {thirdParties.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 pt-1">

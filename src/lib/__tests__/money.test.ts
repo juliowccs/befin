@@ -3,6 +3,7 @@ import {
   distributeByPercentages,
   formatCents,
   formatCentsDecimal,
+  matchesPriceRange,
   parseCentsInput,
 } from "@/lib/money";
 
@@ -76,6 +77,37 @@ describe("money utilities (centavos inteiros)", () => {
       expect(() => distributeByPercentages(-10, [50, 50])).toThrow();
       expect(() => distributeByPercentages(10.5, [50, 50])).toThrow();
       expect(() => distributeByPercentages(1000, [60, 50])).toThrow();
+    });
+  });
+
+  describe("matchesPriceRange", () => {
+    it("matches everything when both bounds are empty", () => {
+      expect(matchesPriceRange(5000, "", "")).toBe(true);
+      expect(matchesPriceRange(0, "   ", "")).toBe(true);
+    });
+
+    it("filters by minimum price (maior que X)", () => {
+      expect(matchesPriceRange(5000, "50", "")).toBe(true);
+      expect(matchesPriceRange(6000, "50,00", "")).toBe(true);
+      expect(matchesPriceRange(4999, "50,00", "")).toBe(false);
+    });
+
+    it("filters by maximum price (menor que X)", () => {
+      expect(matchesPriceRange(5000, "", "50")).toBe(true);
+      expect(matchesPriceRange(4999, "", "50,00")).toBe(true);
+      expect(matchesPriceRange(5001, "", "50,00")).toBe(false);
+    });
+
+    it("filters by exact price (exatamente X)", () => {
+      expect(matchesPriceRange(5025, "50,25", "50,25")).toBe(true);
+      expect(matchesPriceRange(5024, "50,25", "50,25")).toBe(false);
+      expect(matchesPriceRange(5026, "50,25", "50,25")).toBe(false);
+    });
+
+    it("filters by closed interval", () => {
+      expect(matchesPriceRange(5000, "20", "100")).toBe(true);
+      expect(matchesPriceRange(1999, "20", "100")).toBe(false);
+      expect(matchesPriceRange(10001, "20", "100")).toBe(false);
     });
   });
 });
