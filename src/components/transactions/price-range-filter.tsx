@@ -3,6 +3,7 @@
 import * as React from "react";
 import { X } from "@phosphor-icons/react";
 import { Input } from "@/components/ui/input";
+import { maskCurrencyInput } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 export interface PriceRangeFilterProps {
@@ -40,7 +41,7 @@ export function PriceRangeFilter({
             aria-label="Preço mínimo"
             placeholder="Preço mín."
             value={minPrice}
-            onChange={(e) => onChange(e.target.value, maxPrice)}
+            onChange={(e) => onChange(maskCurrencyInput(e.target.value), maxPrice)}
             className="pl-9"
           />
         </div>
@@ -57,7 +58,7 @@ export function PriceRangeFilter({
             aria-label="Preço máximo"
             placeholder="Preço máx."
             value={maxPrice}
-            onChange={(e) => onChange(minPrice, e.target.value)}
+            onChange={(e) => onChange(minPrice, maskCurrencyInput(e.target.value))}
             className="pl-9"
           />
         </div>
