@@ -24,7 +24,7 @@ export const envelopeColorSchema = z.enum([
 
 export const transactionTypeSchema = z.enum(["INCOME", "EXPENSE", "TRANSFER"]);
 export const paymentMethodSchema = z.enum(["PIX_DEBIT", "CREDIT"]);
-export const transactionStatusSchema = z.enum(["PAID", "PENDING"]);
+export const transactionStatusSchema = z.enum(["PAID", "PENDING", "RECEIVED"]);
 
 export const bankSyncRecordSchema = z.object({
   id: recordIdSchema,

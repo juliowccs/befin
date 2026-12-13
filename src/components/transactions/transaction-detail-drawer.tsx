@@ -99,17 +99,26 @@ function getTypeMeta(tx: TransactionRecord) {
 
 function getStatusBadge(tx: TransactionRecord): {
   label: string;
-  variant: "sage" | "amber" | "outline";
+  variant: "sage" | "amber" | "lavender" | "outline";
 } {
+  if (tx.third_party_id != null) {
+    if (tx.payment_method === "CREDIT") {
+      if (tx.status === "PENDING") {
+        return { label: "A Receber", variant: "amber" };
+      }
+      if (tx.status === "RECEIVED") {
+        return { label: "Recebido • Aguardando fatura", variant: "lavender" };
+      }
+      return { label: "Fatura Paga", variant: "sage" };
+    }
+    return tx.status === "PENDING"
+      ? { label: "A Receber", variant: "amber" }
+      : { label: "Reembolsado", variant: "sage" };
+  }
   if (tx.type === "EXPENSE" && tx.payment_method === "CREDIT") {
     return tx.status === "PENDING"
       ? { label: "Crédito: A Pagar", variant: "amber" }
       : { label: "Crédito: Pago", variant: "outline" };
-  }
-  if (tx.third_party_id != null) {
-    return tx.status === "PENDING"
-      ? { label: "A Receber", variant: "amber" }
-      : { label: "Reembolsado", variant: "sage" };
   }
   return tx.status === "PENDING"
     ? { label: "Em aberto", variant: "amber" }
@@ -401,15 +410,25 @@ export function TransactionDetailDrawer({
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border-subtle">
-              {tx.status === "PENDING" && onSettle && (
+              {(tx.status === "PENDING" || tx.status === "RECEIVED") && onSettle && (
                 <Button
                   size="sm"
-                  variant={meta.isThirdParty ? "mauve" : "sage"}
+                  variant={
+                    tx.status === "RECEIVED"
+                      ? "sage"
+                      : meta.isThirdParty
+                        ? "mauve"
+                        : "sage"
+                  }
                   disabled={busy}
                   onClick={() => void handleSettle([tx.id])}
                 >
                   <CheckCircle size={15} weight="bold" />
-                  {meta.isThirdParty ? "Marcar recebido" : "Quitar"}
+                  {tx.status === "RECEIVED"
+                    ? "Quitar fatura"
+                    : meta.isThirdParty
+                      ? "Marcar recebido"
+                      : "Quitar"}
                 </Button>
               )}
 
@@ -457,10 +476,12 @@ export function TransactionDetailDrawer({
 
     const totalCents = sumSignedCents(transactions);
     const pendingTxs = transactions.filter((tx) => tx.status === "PENDING");
+    const receivedTxs = transactions.filter((tx) => tx.status === "RECEIVED");
     const paidTxs = transactions.filter((tx) => tx.status === "PAID");
     const pendingCents = sumSignedCents(pendingTxs);
+    const receivedCents = sumSignedCents(receivedTxs);
     const paidCents = sumSignedCents(paidTxs);
-    const pendingIds = pendingTxs.map((tx) => tx.id);
+    const actionableIds = [...pendingTxs, ...receivedTxs].map((tx) => tx.id);
 
     return (
       <>
@@ -477,11 +498,18 @@ export function TransactionDetailDrawer({
         </DrawerHeader>
 
         <div className="flex flex-col gap-4">
-          {pendingTxs.length > 0 && (
+          {(pendingTxs.length > 0 || receivedTxs.length > 0) && (
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="amber" className="tabular-nums">
-                {pendingTxs.length} em aberto ({formatPrivateCents(pendingCents)})
-              </Badge>
+              {pendingTxs.length > 0 && (
+                <Badge variant="amber" className="tabular-nums">
+                  {pendingTxs.length} em aberto ({formatPrivateCents(pendingCents)})
+                </Badge>
+              )}
+              {receivedTxs.length > 0 && (
+                <Badge variant="lavender" className="tabular-nums">
+                  {receivedTxs.length} recebido(s) ({formatPrivateCents(receivedCents)})
+                </Badge>
+              )}
               {paidTxs.length > 0 && (
                 <Badge variant="sage" className="tabular-nums">
                   {paidTxs.length} pago(s) ({formatPrivateCents(paidCents)})
@@ -547,7 +575,7 @@ export function TransactionDetailDrawer({
                             {fromEnvelope ? fromEnvelope.name : "Saldo Livre"}
                           </Badge>
                         )}
-                        {tx.status === "PENDING" && (
+                        {tx.status !== "PAID" && (
                           <Badge variant={statusBadge.variant}>
                             {statusBadge.label}
                           </Badge>
@@ -578,15 +606,15 @@ export function TransactionDetailDrawer({
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border-subtle">
-            {pendingIds.length > 0 && onSettle && (
+            {actionableIds.length > 0 && onSettle && (
               <Button
                 size="sm"
                 variant="sage"
                 disabled={busy}
-                onClick={() => void handleSettle(pendingIds)}
+                onClick={() => void handleSettle(actionableIds)}
               >
                 <CheckCircle size={15} weight="bold" />
-                Quitar pendentes ({pendingIds.length})
+                Avançar / Quitar ({actionableIds.length})
               </Button>
             )}
             <Button

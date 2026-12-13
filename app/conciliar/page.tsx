@@ -4,18 +4,14 @@ import { BankIcon } from "@/lib/bank-icons";
 
 import * as React from "react";
 import { toast } from "sonner";
-import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  ArrowRight,
   Bank,
-  CheckCircle,
   FloppyDisk,
   Plus,
   Scales,
-  ShieldCheck,
 } from "@phosphor-icons/react";
 import { BefinMascot } from "@/components/brand/befin-mascot";
 import { useAppShell } from "@/components/layout/app-shell";
@@ -35,7 +31,6 @@ import { Label } from "@/components/ui/label";
 import { useBefinData } from "@/hooks/use-befin-data";
 import { usePrivacyMode } from "@/hooks/use-privacy-mode";
 import {
-  applyYieldSurplusToEmergencyFundInDb,
   deleteTransaction,
   restoreTransaction,
   saveReconciliationInDb,
@@ -45,7 +40,6 @@ import {
 import { showUndoDeleteToast } from "@/lib/undo-toast";
 import { calculateReconciliation } from "@/lib/ledger";
 import {
-  formatCents,
   formatCentsDecimal,
   maskCurrencyInput,
   parseCentsInput,
@@ -159,10 +153,6 @@ export default function ConciliarPage() {
     [snapshot.expectedBankBalanceCents, actualCents, totalYieldCents, envelopes]
   );
 
-  const emergencyEnvelope = reconciliation.emergencyEnvelopeId
-    ? envelopesById[reconciliation.emergencyEnvelopeId]
-    : undefined;
-
   const persistBankBalances = async () => {
     for (const item of effectiveBankValues) {
       if (item.balanceCents !== item.bank.balance_cents) {
@@ -190,33 +180,6 @@ export default function ConciliarPage() {
     setValue("notes", "");
     setFeedbackBanner("Registro de conciliação salvo no histórico.");
     toast.success("Registro de conciliação salvo no histórico.");
-  });
-
-  const handleSendSurplusToEmergency = handleSubmit(async (values) => {
-    if (!reconciliation.emergencyEnvelopeId || reconciliation.discrepancyCents <= 0)
-      return;
-    setFeedbackBanner(null);
-    await persistBankBalances();
-    await applyYieldSurplusToEmergencyFundInDb({
-      surplusCents: reconciliation.discrepancyCents,
-      emergencyEnvelopeId: reconciliation.emergencyEnvelopeId,
-      expectedCents: reconciliation.expectedCents,
-      actualCents: reconciliation.actualCents,
-      yieldCents: reconciliation.yieldCents,
-      notes: values.notes,
-    });
-    setValue("yieldInputs", {});
-    setValue("notes", "");
-    setFeedbackBanner(
-      `Sobra de ${formatCents(reconciliation.discrepancyCents)} enviada para ${
-        emergencyEnvelope?.name ?? "Reserva de Emergência"
-      }!`
-    );
-    toast.success(
-      `Sobra de ${formatCents(reconciliation.discrepancyCents)} enviada para ${
-        emergencyEnvelope?.name ?? "Reserva de Emergência"
-      }!`
-    );
   });
 
   if (isLoading) {
@@ -256,7 +219,7 @@ export default function ConciliarPage() {
       {/* Bank Physical Balance + Yield Inputs */}
       <Card>
         <CardHeader className="pb-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <CardTitle as="h2">Saldos Físicos nos Bancos</CardTitle>
               <CardDescription>
@@ -264,9 +227,16 @@ export default function ConciliarPage() {
                 banco.
               </CardDescription>
             </div>
-            <Badge variant="lavender" className="tabular-nums text-sm px-3 py-1">
-              Real: {formatPrivateCents(actualCents)}
-            </Badge>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="lavender" className="tabular-nums text-sm px-3 py-1">
+                Real: {formatPrivateCents(actualCents)}
+              </Badge>
+              {totalYieldCents > 0 && (
+                <Badge variant="sage" className="tabular-nums text-sm px-3 py-1">
+                  Ajustado: {formatPrivateCents(reconciliation.adjustedActualCents)}
+                </Badge>
+              )}
+            </div>
           </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
@@ -394,13 +364,23 @@ export default function ConciliarPage() {
           </div>
           <div className="flex items-center justify-between py-1">
             <span className="text-text-secondary">
-              (-) A Receber (Terceiros)
+              (+) Terceiros Recebidos (Aguardando Fatura)
             </span>
             <span className="font-semibold text-mauve-text tabular-nums">
-              {isPrivate ? "" : "-"}
-              {formatPrivateCents(snapshot.thirdPartyReceivableCents)}
+              {formatPrivateCents(snapshot.thirdPartyReceivedCents)}
             </span>
           </div>
+          {snapshot.thirdPartyPixReceivableCents > 0 && (
+            <div className="flex items-center justify-between py-1">
+              <span className="text-text-secondary">
+                (-) Adiantado no Pix/Débito (Terceiros)
+              </span>
+              <span className="font-semibold text-mauve-text tabular-nums">
+                {isPrivate ? "" : "-"}
+                {formatPrivateCents(snapshot.thirdPartyPixReceivableCents)}
+              </span>
+            </div>
+          )}
 
           <div className="my-1 border-t border-border-subtle pt-3 flex items-center justify-between">
             <span className="font-display text-base font-bold text-primary">
@@ -410,6 +390,47 @@ export default function ConciliarPage() {
               {formatPrivateCents(reconciliation.expectedCents)}
             </span>
           </div>
+
+          <div className="mt-1 border-t border-border-subtle pt-3 flex flex-col gap-1.5">
+            <div className="flex items-center justify-between py-0.5">
+              <span className="text-text-secondary">Saldo Real nos Bancos</span>
+              <span className="font-semibold text-primary tabular-nums">
+                {formatPrivateCents(reconciliation.actualCents)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-0.5">
+              <span className="text-text-secondary">
+                (-) Rendimentos Acumulados
+              </span>
+              <span className="font-semibold text-sage-text tabular-nums">
+                {isPrivate ? "" : "-"}
+                {formatPrivateCents(reconciliation.yieldCents)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between pt-1">
+              <span className="font-semibold text-primary">
+                (=) Saldo Real Ajustado
+              </span>
+              <span className="font-display text-lg font-bold text-primary tabular-nums">
+                {formatPrivateCents(reconciliation.adjustedActualCents)}
+              </span>
+            </div>
+          </div>
+
+          {snapshot.thirdPartyReceivableCents -
+            snapshot.thirdPartyPixReceivableCents >
+            0 && (
+            <p className="mt-1 rounded-2xl bg-canvas px-3 py-2 text-xs text-text-secondary">
+              A Receber de Terceiros no Crédito (
+              <strong className="tabular-nums text-primary">
+                {formatPrivateCents(
+                  snapshot.thirdPartyReceivableCents -
+                    snapshot.thirdPartyPixReceivableCents
+                )}
+              </strong>
+              ) não altera o saldo bancário até você receber.
+            </p>
+          )}
         </CardContent>
       </Card>
 
@@ -432,8 +453,15 @@ export default function ConciliarPage() {
                   Contas batendo centavo por centavo!
                 </h2>
                 <p className="mt-1 text-sm text-sage-text/90">
-                  O saldo real nos bancos ({formatPrivateCents(reconciliation.actualCents)})
+                  O saldo real ajustado ({formatPrivateCents(reconciliation.adjustedActualCents)})
                   corresponde exatamente ao esperado ({formatPrivateCents(reconciliation.expectedCents)}).
+                  {totalYieldCents > 0 && (
+                    <>
+                      {" "}
+                      (Saldo real {formatPrivateCents(reconciliation.actualCents)} − rendimentos{" "}
+                      {formatPrivateCents(totalYieldCents)}).
+                    </>
+                  )}
                 </p>
               </div>
             </div>
@@ -485,18 +513,15 @@ export default function ConciliarPage() {
                     <h2 className="font-display text-xl font-bold text-sage-text">
                       Sobrou {formatPrivateCents(reconciliation.discrepancyCents)}
                     </h2>
-                    {reconciliation.isYieldCompatible && (
-                      <Badge variant="sage">Compatível com rendimentos</Badge>
-                    )}
                   </div>
                   <p className="mt-1 text-sm text-sage-text/90">
-                    Você tem {formatPrivateCents(reconciliation.actualCents)} reais nos
-                    bancos contra {formatPrivateCents(reconciliation.expectedCents)}{" "}
+                    Você tem {formatPrivateCents(reconciliation.adjustedActualCents)} de saldo
+                    ajustado contra {formatPrivateCents(reconciliation.expectedCents)}{" "}
                     esperados.
                     {totalYieldCents > 0 && (
                       <>
                         {" "}
-                        Rendimentos informados:{" "}
+                        Rendimentos abatidos:{" "}
                         <strong className="tabular-nums">
                           {formatPrivateCents(totalYieldCents)}
                         </strong>
@@ -508,55 +533,9 @@ export default function ConciliarPage() {
               </div>
             </div>
 
-            {emergencyEnvelope ? (
-              reconciliation.suggestsEmergencyFundTransfer ? (
-                <div className="flex flex-col gap-3 rounded-2xl bg-surface/90 p-4 border border-sage-text/15">
-                  <div className="flex flex-col gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <ShieldCheck
-                        size={20}
-                        weight="fill"
-                        className="text-sage-text shrink-0"
-                      />
-                      <span className="text-sm font-semibold text-primary">
-                        Enviar sobra direto para{" "}
-                        <strong>{emergencyEnvelope.name}</strong>?
-                      </span>
-                    </div>
-                    <Button
-                      variant="sage"
-                      disabled={isSubmitting}
-                      onClick={handleSendSurplusToEmergency}
-                    >
-                      <CheckCircle size={16} weight="bold" />
-                      Enviar {formatPrivateCents(reconciliation.discrepancyCents)} para
-                      Reserva
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-2xl bg-surface/90 p-3.5 text-xs text-primary border border-amber-text/20">
-                  A sobra ({formatPrivateCents(reconciliation.discrepancyCents)}) é
-                  maior que os rendimentos informados (
-                  {formatPrivateCents(totalYieldCents)}). Confira os lançamentos
-                  manualmente antes de registrar no histórico.
-                </div>
-              )
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface/90 p-3.5 text-xs text-primary">
-                <span>
-                  Marque uma caixinha como <strong>Reserva de Emergência</strong>{" "}
-                  para enviar rendimentos com 1 clique.
-                </span>
-                <Link
-                  href="/caixinhas"
-                  className="inline-flex items-center gap-1 font-bold text-sage-text hover:underline"
-                >
-                  Ir para Caixinhas
-                  <ArrowRight size={13} weight="bold" />
-                </Link>
-              </div>
-            )}
+            <div className="rounded-2xl bg-surface/90 p-3.5 text-xs text-primary border border-sage-text/15">
+              Confira se entrou alguma receita não lançada ou um reembolso de terceiro que ainda está como pendente.
+            </div>
 
             <div className="flex flex-col gap-2.5">
               <div className="flex-1 flex flex-col gap-1">
@@ -572,15 +551,24 @@ export default function ConciliarPage() {
                   </p>
                 )}
               </div>
-              <Button
-                variant="outline"
-                disabled={isSubmitting}
-                onClick={handleSaveReconciliation}
-                className="shrink-0"
-              >
-                <FloppyDisk size={16} weight="bold" />
-                Apenas registrar histórico
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="sage"
+                  onClick={() => openNewTransaction({ type: "INCOME" })}
+                >
+                  <Plus size={16} weight="bold" />
+                  Lançar receita esquecida
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={isSubmitting}
+                  onClick={handleSaveReconciliation}
+                  className="shrink-0"
+                >
+                  <FloppyDisk size={16} weight="bold" />
+                  Registrar conciliação
+                </Button>
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -607,7 +595,7 @@ export default function ConciliarPage() {
                     bancos
                   </h2>
                   <p className="mt-1 text-sm text-coral-text/90 leading-relaxed">
-                    Saldo real ({formatPrivateCents(reconciliation.actualCents)}) está
+                    Saldo real ajustado ({formatPrivateCents(reconciliation.adjustedActualCents)}) está
                     abaixo do esperado ({formatPrivateCents(reconciliation.expectedCents)}
                     ). <strong>Nenhum ajuste automático é criado</strong> —
                     revise os lançamentos abaixo para encontrar o gasto não
@@ -693,13 +681,14 @@ export default function ConciliarPage() {
         </div>
       </div>
 
-      {/* Yield History & Accumulated Comparator */}
-      <YieldHistoryCard
-        yieldHistory={yieldHistory}
-        isPrivate={isPrivate}
-        formatPrivateCents={formatPrivateCents}
-        showComparator
-      />
+      {/* Yield History (legacy entries only) */}
+      {yieldHistory.entries.length > 0 && (
+        <YieldHistoryCard
+          yieldHistory={yieldHistory}
+          isPrivate={isPrivate}
+          formatPrivateCents={formatPrivateCents}
+        />
+      )}
 
       {/* Reconciliation History */}
       {reconciliations.length > 0 && (
@@ -723,6 +712,9 @@ export default function ConciliarPage() {
                     Data: {rec.date.split("-").reverse().join("/")} • Esperado:{" "}
                     {formatPrivateCents(rec.expected_cents)} • Real:{" "}
                     {formatPrivateCents(rec.actual_cents)}
+                    {rec.yield_cents > 0 && (
+                      <> • Rendimentos: {formatPrivateCents(rec.yield_cents)}</>
+                    )}
                   </span>
                 </div>
                 <Badge

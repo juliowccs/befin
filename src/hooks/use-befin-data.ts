@@ -38,6 +38,8 @@ const EMPTY_SNAPSHOT: LedgerSnapshot = {
   creditPayableCents: 0,
   receivablesByThirdParty: {},
   thirdPartyReceivableCents: 0,
+  thirdPartyReceivedCents: 0,
+  thirdPartyPixReceivableCents: 0,
   expectedBankBalanceCents: 0,
 };
 

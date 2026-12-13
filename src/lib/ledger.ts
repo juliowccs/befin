@@ -8,7 +8,7 @@ export type {
 
 export type TransactionType = "INCOME" | "EXPENSE" | "TRANSFER";
 export type PaymentMethod = "PIX_DEBIT" | "CREDIT";
-export type TransactionStatus = "PAID" | "PENDING";
+export type TransactionStatus = "PAID" | "PENDING" | "RECEIVED";
 export type EnvelopeColor =
   | "lavender"
   | "mint"
@@ -88,12 +88,15 @@ export interface LedgerSnapshot {
   creditPayableCents: number;
   receivablesByThirdParty: Record<string, number>;
   thirdPartyReceivableCents: number;
+  thirdPartyReceivedCents: number;
+  thirdPartyPixReceivableCents: number;
   expectedBankBalanceCents: number;
 }
 
 export interface ReconciliationResult {
   expectedCents: number;
   actualCents: number;
+  adjustedActualCents: number;
   yieldCents: number;
   discrepancyCents: number;
   status: "MATCHED" | "SURPLUS" | "DEFICIT";
@@ -137,6 +140,8 @@ export function calculateLedgerSnapshot(
   let freeBalanceCents = 0;
   let creditPayableCents = 0;
   let thirdPartyReceivableCents = 0;
+  let thirdPartyReceivedCents = 0;
+  let thirdPartyPixReceivableCents = 0;
 
   const envelopeBalances: Record<string, number> = {};
   for (const env of activeEnvelopes) {
@@ -185,6 +190,11 @@ export function calculateLedgerSnapshot(
           receivablesByThirdParty[tx.third_party_id] =
             (receivablesByThirdParty[tx.third_party_id] ?? 0) + amount;
           thirdPartyReceivableCents += amount;
+          if (tx.payment_method === "PIX_DEBIT") {
+            thirdPartyPixReceivableCents += amount;
+          }
+        } else if (tx.status === "RECEIVED" && tx.payment_method === "CREDIT") {
+          thirdPartyReceivedCents += amount;
         }
         continue;
       }
@@ -208,12 +218,13 @@ export function calculateLedgerSnapshot(
   );
 
   // Equation of Truth:
-  // Expected = Sum(Envelopes) + FreeBalance + CreditPayable(User) - CreditReceivable(ThirdParties)
+  // Expected = Sum(Envelopes) + FreeBalance + CreditPayable(User) + ThirdPartyReceived(Credit) - ThirdPartyPixReceivable
   const expectedBankBalanceCents =
     totalEnvelopesCents +
     freeBalanceCents +
-    creditPayableCents -
-    thirdPartyReceivableCents;
+    creditPayableCents +
+    thirdPartyReceivedCents -
+    thirdPartyPixReceivableCents;
 
   return {
     freeBalanceCents,
@@ -222,13 +233,15 @@ export function calculateLedgerSnapshot(
     creditPayableCents,
     receivablesByThirdParty,
     thirdPartyReceivableCents,
+    thirdPartyReceivedCents,
+    thirdPartyPixReceivableCents,
     expectedBankBalanceCents,
   };
 }
 
 /**
- * Evaluates the bank reconciliation discrepancy and determines whether a surplus
- * can be routed to the Emergency Fund envelope. Never creates auto-adjustments on deficit.
+ * Evaluates the bank reconciliation discrepancy after deducting accumulated bank
+ * yields from the physical bank balance. Never creates auto-adjustments on deficit.
  */
 export function calculateReconciliation(params: {
   expectedCents: number;
@@ -239,7 +252,8 @@ export function calculateReconciliation(params: {
   const expectedCents = Math.trunc(params.expectedCents);
   const actualCents = Math.trunc(params.actualCents);
   const yieldCents = Math.max(0, Math.trunc(params.yieldCents ?? 0));
-  const discrepancyCents = actualCents - expectedCents;
+  const adjustedActualCents = actualCents - yieldCents;
+  const discrepancyCents = adjustedActualCents - expectedCents;
 
   const status: ReconciliationResult["status"] =
     discrepancyCents === 0
@@ -252,17 +266,13 @@ export function calculateReconciliation(params: {
     (env) => isActive(env) && Boolean(env.is_emergency_fund)
   );
 
-  const isYieldCompatible =
-    discrepancyCents > 0 && yieldCents > 0 && discrepancyCents <= yieldCents;
-
-  const suggestsEmergencyFundTransfer =
-    discrepancyCents > 0 &&
-    Boolean(emergencyEnvelope) &&
-    (yieldCents === 0 || isYieldCompatible);
+  const isYieldCompatible = yieldCents > 0 && discrepancyCents === 0;
+  const suggestsEmergencyFundTransfer = false;
 
   return {
     expectedCents,
     actualCents,
+    adjustedActualCents,
     yieldCents,
     discrepancyCents,
     status,
@@ -334,26 +344,51 @@ export function createDistributionTransfers(params: {
 }
 
 /**
- * Pure helper that returns an updated transaction list settling PENDING items to PAID
+ * Returns the next lifecycle status for an active non-PAID transaction, or null if none.
+ */
+export function getNextTransactionStatus(
+  tx: TransactionRecord
+): TransactionStatus | null {
+  if (!isActive(tx) || tx.status === "PAID") {
+    return null;
+  }
+  if (tx.type === "EXPENSE" && tx.third_party_id != null) {
+    if (tx.payment_method === "CREDIT") {
+      return tx.status === "PENDING" ? "RECEIVED" : "PAID";
+    }
+    return "PAID";
+  }
+  return tx.status === "PENDING" ? "PAID" : null;
+}
+
+/**
+ * Pure helper that returns an updated transaction list advancing PENDING/RECEIVED items
  * without duplicating or re-applying envelope deductions.
  */
 export function settleTransactions(
   transactions: TransactionRecord[],
   transactionIds?: string[],
-  now: number = Date.now()
+  now: number = Date.now(),
+  options?: { forcePaid?: boolean }
 ): TransactionRecord[] {
   const targetIds = transactionIds ? new Set(transactionIds) : null;
 
   return transactions.map((tx) => {
-    if (!isActive(tx) || tx.status !== "PENDING") {
+    if (!isActive(tx) || tx.status === "PAID") {
       return tx;
     }
     if (targetIds && !targetIds.has(tx.id)) {
       return tx;
     }
+    const nextStatus = options?.forcePaid
+      ? "PAID"
+      : getNextTransactionStatus(tx);
+    if (!nextStatus) {
+      return tx;
+    }
     return {
       ...tx,
-      status: "PAID",
+      status: nextStatus,
       updated_at: now,
     };
   });

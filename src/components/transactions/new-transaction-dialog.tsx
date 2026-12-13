@@ -293,10 +293,19 @@ function NewTransactionForm({
         }
       } else {
         const thirdPartyFlag = Boolean(activeThirdParty);
-        const status =
+        const defaultStatus =
           thirdPartyFlag || values.paymentMethod === "CREDIT"
             ? "PENDING"
             : "PAID";
+        const status = transaction
+          ? transaction.status === "PAID"
+            ? "PAID"
+            : transaction.status === "RECEIVED"
+              ? thirdPartyFlag && values.paymentMethod === "CREDIT"
+                ? "RECEIVED"
+                : "PAID"
+              : defaultStatus
+          : defaultStatus;
 
         payload = {
           type: "EXPENSE",

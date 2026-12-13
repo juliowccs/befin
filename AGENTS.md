@@ -31,11 +31,14 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 4. **Cartão de Crédito (`PENDING` vs `PAID`):**
    - Gastos no **Pix/Débito** (`PAID`) abatem a caixinha e saem do saldo físico imediatamente.
    - Gastos no **Crédito** (`PENDING`) abatem o saldo disponível da caixinha imediatamente, mas o dinheiro físico continua nos bancos até o pagamento da fatura (`PAID`).
-5. **Tag "Mãe" (`is_third_party = true`):**
-   - Compras de terceiros no cartão **NÃO abatem** nenhuma caixinha virtual da usuária. Ficam isoladas como _A Receber (Mãe)_ para cobrança antes do fechamento.
+5. **Compras de Terceiros (`third_party_id != null`):**
+   - Compras de terceiros **NÃO abatem** nenhuma caixinha virtual do usuário e ficam isoladas por pessoa em `third_parties`.
+   - No **Crédito**, seguem o ciclo `PENDING` (a receber, impacto 0 no banco) → `RECEIVED` (terceiro reembolsou antes do fechamento da fatura, soma `+valor` no saldo esperado do banco) → `PAID` (fatura paga, ciclo encerrado).
+   - No **Pix/Débito**, seguem `PENDING` (dinheiro saiu do banco e está a receber, subtrai `-valor` do saldo esperado) → `PAID` (reembolsado, ciclo encerrado).
 6. **Equação da Verdade (Calculadora de Conciliação):**
-   $$\text{Saldo Esperado} = \text{Soma das Caixinhas} + \text{Saldo Livre} + \text{Crédito A Pagar (Ela)} - \text{Crédito A Receber (Mãe)}$$
-   - **Discrepância > 0 (Sobra):** Se compatível com a soma dos rendimentos informados nos bancos, exibir CTA de 1 clique para enviar a sobra para a caixinha marcada com `is_emergency_fund = 1` (_Reserva de Emergência_).
+   $$\text{Saldo Esperado} = \text{Soma das Caixinhas} + \text{Saldo Livre} + \text{Crédito A Pagar (Seu)} + \text{Terceiros Recebidos (Crédito)} - \text{Adiantado Pix/Débito (Terceiros)}$$
+   $$\text{Discrepância} = (\text{Saldo Real dos Bancos} - \text{Rendimentos Acumulados}) - \text{Saldo Esperado}$$
+   - **Rendimentos:** São abatidos do saldo real dos bancos na conciliação e permanecem fora das caixinhas para evitar contagem dupla.
    - **Discrepância < 0 (Falta):** **PROIBIDO** criar transações automáticas de "ajuste" para zerar a diferença. Apenas exibir o valor faltante e listar os lançamentos recentes para auditoria manual.
 
 ---

@@ -232,7 +232,8 @@ export const TransactionRow = React.forwardRef<
             )}
 
             {transaction.type === "EXPENSE" &&
-              transaction.payment_method === "CREDIT" && (
+              transaction.payment_method === "CREDIT" &&
+              !isThirdParty && (
                 <Badge
                   variant={
                     transaction.status === "PENDING" ? "amber" : "outline"
@@ -244,15 +245,35 @@ export const TransactionRow = React.forwardRef<
                 </Badge>
               )}
 
+            {isThirdParty && transaction.payment_method === "CREDIT" && (
+              <Badge
+                variant={
+                  transaction.status === "PENDING"
+                    ? "amber"
+                    : transaction.status === "RECEIVED"
+                      ? "lavender"
+                      : "sage"
+                }
+              >
+                {transaction.status === "PENDING"
+                  ? "A Receber"
+                  : transaction.status === "RECEIVED"
+                    ? "Recebido • Aguardando fatura"
+                    : "Fatura Paga"}
+              </Badge>
+            )}
+
             {isThirdParty &&
               transaction.payment_method === "PIX_DEBIT" &&
               transaction.status === "PENDING" && (
                 <Badge variant="amber">A Receber</Badge>
               )}
 
-            {isThirdParty && transaction.status === "PAID" && (
-              <Badge variant="sage">Reembolsado</Badge>
-            )}
+            {isThirdParty &&
+              transaction.payment_method === "PIX_DEBIT" &&
+              transaction.status === "PAID" && (
+                <Badge variant="sage">Reembolsado</Badge>
+              )}
           </div>
 
           <p className="mt-1 text-[11px] text-text-secondary/80 tabular-nums">

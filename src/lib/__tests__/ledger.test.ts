@@ -186,7 +186,7 @@ describe("ledger domain rules", () => {
     expect(afterSettle.expectedBankBalanceCents).toBe(80000);
   });
 
-  it("never deducts user envelopes for third-party purchases and groups receivables by third_party_id", () => {
+  it("never deducts user envelopes for third-party purchases and tracks CREDIT PENDING -> RECEIVED -> PAID lifecycle", () => {
     const txs: TransactionRecord[] = [
       makeTx({ id: "tx-inc", type: "INCOME", amount_cents: 100000, to_envelope_id: "env-essentials" }),
       makeTx({
@@ -225,11 +225,32 @@ describe("ledger domain rules", () => {
     expect(snap.receivablesByThirdParty["tp-1"]).toBe(20000);
     expect(snap.receivablesByThirdParty["tp-2"]).toBe(8000);
     expect(snap.thirdPartyReceivableCents).toBe(28000);
-    // Equation of truth: 100000 + 0 + 0 - 28000 = 72000
-    expect(snap.expectedBankBalanceCents).toBe(72000);
+    expect(snap.thirdPartyReceivedCents).toBe(0);
+    expect(snap.thirdPartyPixReceivableCents).toBe(5500);
+    // CREDIT PENDING does not change bank balance; only PIX_DEBIT PENDING left the bank:
+    // 100000 + 0 + 0 + 0 - 5500 = 94500
+    expect(snap.expectedBankBalanceCents).toBe(94500);
+
+    // Step 1: tp-1 reimburses the CREDIT purchase (PENDING -> RECEIVED)
+    const afterReceived = settleTransactions(txs, ["tx-tp-1"], BASE_TIME + 100);
+    const snapAfterReceived = calculateLedgerSnapshot(afterReceived, envelopes, thirdParties);
+    expect(afterReceived.find((t) => t.id === "tx-tp-1")?.status).toBe("RECEIVED");
+    expect(snapAfterReceived.receivablesByThirdParty["tp-1"]).toBe(5500);
+    expect(snapAfterReceived.thirdPartyReceivableCents).toBe(13500);
+    expect(snapAfterReceived.thirdPartyReceivedCents).toBe(14500);
+    // Reimbursed Pix entered bank before card bill is paid: 100000 + 14500 - 5500 = 109000
+    expect(snapAfterReceived.expectedBankBalanceCents).toBe(109000);
+
+    // Step 2: user pays card bill for tp-1's purchase (RECEIVED -> PAID)
+    const afterPaid = settleTransactions(afterReceived, ["tx-tp-1"], BASE_TIME + 200);
+    const snapAfterPaid = calculateLedgerSnapshot(afterPaid, envelopes, thirdParties);
+    expect(afterPaid.find((t) => t.id === "tx-tp-1")?.status).toBe("PAID");
+    expect(snapAfterPaid.thirdPartyReceivedCents).toBe(0);
+    // Bill paid: back to 94500 (only tp-2 PIX_DEBIT still pending)
+    expect(snapAfterPaid.expectedBankBalanceCents).toBe(94500);
   });
 
-  it("computes the Equation of Truth and handles positive/negative reconciliation discrepancies safely", () => {
+  it("computes the Equation of Truth, deducts bank yields from actual balance, and handles discrepancies safely", () => {
     const txs: TransactionRecord[] = [
       makeTx({ id: "tx-free", type: "INCOME", amount_cents: 20000, to_envelope_id: null }),
       makeTx({ id: "tx-env", type: "INCOME", amount_cents: 80000, to_envelope_id: "env-essentials" }),
@@ -242,49 +263,78 @@ describe("ledger domain rules", () => {
         from_envelope_id: "env-essentials",
       }),
       makeTx({
-        id: "tx-tp",
+        id: "tx-tp-pix",
         type: "EXPENSE",
         amount_cents: 5000,
         payment_method: "PIX_DEBIT",
         status: "PENDING",
         third_party_id: "tp-1",
       }),
+      makeTx({
+        id: "tx-tp-credit-received",
+        type: "EXPENSE",
+        amount_cents: 12000,
+        payment_method: "CREDIT",
+        status: "RECEIVED",
+        third_party_id: "tp-2",
+      }),
+      makeTx({
+        id: "tx-tp-credit-pending",
+        type: "EXPENSE",
+        amount_cents: 30000,
+        payment_method: "CREDIT",
+        status: "PENDING",
+        third_party_id: "tp-2",
+      }),
     ];
 
     const snap = calculateLedgerSnapshot(txs, envelopes, thirdParties);
-    // Envelopes = 70000, Free = 20000, CreditPayable = 10000, Receivable = 5000
-    // Expected = 70000 + 20000 + 10000 - 5000 = 95000
-    expect(snap.expectedBankBalanceCents).toBe(95000);
+    // Envelopes = 70000, Free = 20000, CreditPayable = 10000, ThirdPartyReceived = 12000, PixReceivable = 5000
+    // Expected = 70000 + 20000 + 10000 + 12000 - 5000 = 107000
+    expect(snap.expectedBankBalanceCents).toBe(107000);
 
-    // Positive discrepancy compatible with informed bank yields -> suggests Emergency Fund
+    // Physical bank has 109500 including 2500 of accumulated yields -> 109500 - 2500 = 107000 -> MATCHED
+    const matchedWithYield = calculateReconciliation({
+      expectedCents: snap.expectedBankBalanceCents,
+      actualCents: 109500,
+      yieldCents: 2500,
+      envelopes,
+    });
+    expect(matchedWithYield.status).toBe("MATCHED");
+    expect(matchedWithYield.adjustedActualCents).toBe(107000);
+    expect(matchedWithYield.discrepancyCents).toBe(0);
+    expect(matchedWithYield.isYieldCompatible).toBe(true);
+    expect(matchedWithYield.suggestsEmergencyFundTransfer).toBe(false);
+
+    // Physical bank still has surplus after deducting yields -> SURPLUS (yields stay outside envelopes)
     const surplusResult = calculateReconciliation({
       expectedCents: snap.expectedBankBalanceCents,
-      actualCents: 97500, // +2500 surplus
+      actualCents: 112000,
       yieldCents: 2500,
       envelopes,
     });
     expect(surplusResult.status).toBe("SURPLUS");
+    expect(surplusResult.adjustedActualCents).toBe(109500);
     expect(surplusResult.discrepancyCents).toBe(2500);
-    expect(surplusResult.isYieldCompatible).toBe(true);
-    expect(surplusResult.suggestsEmergencyFundTransfer).toBe(true);
-    expect(surplusResult.emergencyEnvelopeId).toBe("env-emergency");
+    expect(surplusResult.suggestsEmergencyFundTransfer).toBe(false);
 
-    // Negative discrepancy -> DEFICIT, NO automatic adjustment allowed
-    const deficitResult = calculateReconciliation({
+    // Actual > expected before yields, but actual - yield < expected -> DEFICIT (forgotten expense exposed)
+    const hiddenDeficitResult = calculateReconciliation({
       expectedCents: snap.expectedBankBalanceCents,
-      actualCents: 91000, // -4000 missing
-      yieldCents: 0,
+      actualCents: 108000,
+      yieldCents: 2500,
       envelopes,
     });
-    expect(deficitResult.status).toBe("DEFICIT");
-    expect(deficitResult.discrepancyCents).toBe(-4000);
-    expect(deficitResult.suggestsEmergencyFundTransfer).toBe(false);
-    expect(deficitResult.autoAdjustmentAllowed).toBe(false);
+    expect(hiddenDeficitResult.status).toBe("DEFICIT");
+    expect(hiddenDeficitResult.adjustedActualCents).toBe(105500);
+    expect(hiddenDeficitResult.discrepancyCents).toBe(-1500);
+    expect(hiddenDeficitResult.suggestsEmergencyFundTransfer).toBe(false);
+    expect(hiddenDeficitResult.autoAdjustmentAllowed).toBe(false);
 
-    // Exact match -> MATCHED
+    // Exact match without yields -> MATCHED
     const matchedResult = calculateReconciliation({
       expectedCents: snap.expectedBankBalanceCents,
-      actualCents: 95000,
+      actualCents: 107000,
       yieldCents: 0,
       envelopes,
     });
@@ -293,7 +343,7 @@ describe("ledger domain rules", () => {
     expect(matchedResult.suggestsEmergencyFundTransfer).toBe(false);
   });
 
-  it("rejects distributions exceeding freeBalanceCents and clears third-party receivables on settle", () => {
+  it("rejects distributions exceeding freeBalanceCents, advances third-party CREDIT via RECEIVED -> PAID, and settles PIX_DEBIT directly to PAID", () => {
     expect(() =>
       createDistributionTransfers({
         freeBalanceCents: 10000,
@@ -304,18 +354,40 @@ describe("ledger domain rules", () => {
 
     const txs: TransactionRecord[] = [
       makeTx({
-        id: "tx-tp",
+        id: "tx-tp-credit",
         type: "EXPENSE",
         amount_cents: 12000,
         payment_method: "CREDIT",
         status: "PENDING",
         third_party_id: "tp-1",
       }),
+      makeTx({
+        id: "tx-tp-pix",
+        type: "EXPENSE",
+        amount_cents: 4000,
+        payment_method: "PIX_DEBIT",
+        status: "PENDING",
+        third_party_id: "tp-2",
+      }),
     ];
-    const settled = settleTransactions(txs, ["tx-tp"], BASE_TIME + 200);
-    const snap = calculateLedgerSnapshot(settled, envelopes, thirdParties);
-    expect(snap.receivablesByThirdParty["tp-1"]).toBe(0);
-    expect(snap.thirdPartyReceivableCents).toBe(0);
+
+    const step1 = settleTransactions(txs, ["tx-tp-credit", "tx-tp-pix"], BASE_TIME + 200);
+    expect(step1.find((t) => t.id === "tx-tp-credit")?.status).toBe("RECEIVED");
+    expect(step1.find((t) => t.id === "tx-tp-pix")?.status).toBe("PAID");
+
+    const snap1 = calculateLedgerSnapshot(step1, envelopes, thirdParties);
+    expect(snap1.receivablesByThirdParty["tp-1"]).toBe(0);
+    expect(snap1.receivablesByThirdParty["tp-2"]).toBe(0);
+    expect(snap1.thirdPartyReceivableCents).toBe(0);
+    expect(snap1.thirdPartyReceivedCents).toBe(12000);
+    expect(snap1.thirdPartyPixReceivableCents).toBe(0);
+
+    const step2 = settleTransactions(step1, ["tx-tp-credit"], BASE_TIME + 300);
+    expect(step2.find((t) => t.id === "tx-tp-credit")?.status).toBe("PAID");
+
+    const snap2 = calculateLedgerSnapshot(step2, envelopes, thirdParties);
+    expect(snap2.thirdPartyReceivedCents).toBe(0);
+    expect(snap2.expectedBankBalanceCents).toBe(0);
   });
 
   it("keeps envelope balance and expectedBankBalanceCents unchanged on bank-to-bank TRANSFER in same envelope", () => {

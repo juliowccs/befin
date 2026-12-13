@@ -93,6 +93,41 @@ describe("syncPayloadSchema", () => {
     });
     expect(result.success).toBe(true);
   });
+
+  it("accepts RECEIVED status and rejects unknown transaction statuses", () => {
+    const baseTx = {
+      id: "tx-tp-1",
+      type: "EXPENSE",
+      amount_cents: 5000,
+      description: "Compra terceiro",
+      date: "2026-12-12",
+      payment_method: "CREDIT",
+      from_envelope_id: null,
+      to_envelope_id: null,
+      third_party_id: "tp-1",
+      bank_id: null,
+      updated_at: 1700000000000,
+      deleted_at: null,
+    };
+
+    expect(
+      syncPayloadSchema.safeParse({
+        last_synced_at: 0,
+        changes: {
+          transactions: [{ ...baseTx, status: "RECEIVED" }],
+        },
+      }).success
+    ).toBe(true);
+
+    expect(
+      syncPayloadSchema.safeParse({
+        last_synced_at: 0,
+        changes: {
+          transactions: [{ ...baseTx, status: "CANCELLED" }],
+        },
+      }).success
+    ).toBe(false);
+  });
 });
 
 describe("transactionFormSchema", () => {

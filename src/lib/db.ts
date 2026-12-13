@@ -13,6 +13,7 @@ import {
   type ThirdPartyRecord,
   type TransactionRecord,
   createDistributionTransfers,
+  getNextTransactionStatus,
   isActive,
 } from "./ledger";
 import {
@@ -374,7 +375,8 @@ export async function restoreTransaction(id: string): Promise<boolean> {
 }
 
 export async function settleTransactionsInDb(
-  transactionIds: string[]
+  transactionIds: string[],
+  options?: { forcePaid?: boolean }
 ): Promise<number> {
   if (transactionIds.length === 0) return 0;
   const now = Date.now();
@@ -383,12 +385,17 @@ export async function settleTransactionsInDb(
   await db.transaction("rw", db.transactions, async () => {
     for (const id of transactionIds) {
       const tx = await db.transactions.get(id);
-      if (tx && isActive(tx) && tx.status === "PENDING") {
-        await db.transactions.update(id, {
-          status: "PAID",
-          updated_at: now,
-        });
-        updatedCount += 1;
+      if (tx && isActive(tx) && tx.status !== "PAID") {
+        const nextStatus = options?.forcePaid
+          ? "PAID"
+          : getNextTransactionStatus(tx);
+        if (nextStatus) {
+          await db.transactions.update(id, {
+            status: nextStatus,
+            updated_at: now,
+          });
+          updatedCount += 1;
+        }
       }
     }
   });

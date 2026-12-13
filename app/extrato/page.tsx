@@ -97,7 +97,9 @@ function ExtratoContent() {
   const searchParams = useSearchParams();
   const initialStatusParam = searchParams.get("status");
   const initialStatus: TransactionStatus[] =
-    initialStatusParam === "PENDING" || initialStatusParam === "PAID"
+    initialStatusParam === "PENDING" ||
+    initialStatusParam === "RECEIVED" ||
+    initialStatusParam === "PAID"
       ? [initialStatusParam]
       : [];
 
@@ -231,6 +233,38 @@ function ExtratoContent() {
     return Array.from(groups.entries()).map(([id, data]) => ({ id, ...data }));
   }, [transactions, thirdPartiesById]);
 
+  const thirdPartyReceivedGroups = React.useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        name: string;
+        totalCents: number;
+        txIds: string[];
+      }
+    >();
+
+    for (const tx of transactions) {
+      if (
+        tx.type === "EXPENSE" &&
+        tx.third_party_id != null &&
+        tx.payment_method === "CREDIT" &&
+        tx.status === "RECEIVED"
+      ) {
+        const tp = thirdPartiesById[tx.third_party_id];
+        const current = groups.get(tx.third_party_id) ?? {
+          name: tp?.name ?? "Terceiro",
+          totalCents: 0,
+          txIds: [],
+        };
+        current.totalCents += tx.amount_cents;
+        current.txIds.push(tx.id);
+        groups.set(tx.third_party_id, current);
+      }
+    }
+
+    return Array.from(groups.entries()).map(([id, data]) => ({ id, ...data }));
+  }, [transactions, thirdPartiesById]);
+
   const filteredTransactions = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return transactions.filter((tx) => {
@@ -319,10 +353,10 @@ function ExtratoContent() {
     [filteredTransactions, selectedIds]
   );
 
-  const selectedPendingIds = React.useMemo(
+  const selectedActionableIds = React.useMemo(
     () =>
       selectedTransactions
-        .filter((tx) => tx.status === "PENDING")
+        .filter((tx) => tx.status === "PENDING" || tx.status === "RECEIVED")
         .map((tx) => tx.id),
     [selectedTransactions]
   );
@@ -345,8 +379,8 @@ function ExtratoContent() {
       setAnchorIndex(null);
       toast.success(
         ids.length === 1
-          ? "Lançamento quitado"
-          : `${ids.length} lançamentos quitados`
+          ? "Status atualizado"
+          : `${ids.length} lançamentos atualizados`
       );
     } catch {
       toast.error("Não foi possível quitar os lançamentos.");
@@ -526,6 +560,58 @@ function ExtratoContent() {
                 );
               })
             )}
+            {thirdPartyReceivedGroups.length > 0 && (
+              <div className="mt-2 flex flex-col gap-2 border-t border-mauve-text/15 pt-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-primary">
+                    Recebidos — Aguardando fatura (
+                    <span className="tabular-nums">
+                      {formatPrivateCents(snapshot.thirdPartyReceivedCents)}
+                    </span>
+                    )
+                  </span>
+                  {thirdPartyReceivedGroups.length > 1 && (
+                    <Button
+                      size="sm"
+                      variant="sage"
+                      disabled={isSettling}
+                      onClick={() =>
+                        void handleSettleIds(
+                          thirdPartyReceivedGroups.flatMap((g) => g.txIds)
+                        )
+                      }
+                    >
+                      <CheckCircle size={14} weight="bold" />
+                      Quitar todas
+                    </Button>
+                  )}
+                </div>
+                {thirdPartyReceivedGroups.map((group) => (
+                  <div
+                    key={`received-${group.id}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface/80 px-3 py-2"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="truncate text-xs font-semibold text-primary">
+                        {group.name}
+                      </span>
+                      <Badge variant="lavender" className="tabular-nums">
+                        {formatPrivateCents(group.totalCents)}
+                      </Badge>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="sage"
+                      disabled={isSettling}
+                      onClick={() => void handleSettleIds(group.txIds)}
+                    >
+                      <CheckCircle size={14} weight="bold" />
+                      Quitar fatura
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -592,6 +678,7 @@ function ExtratoContent() {
               onChange={(vals) => setStatusFilter(vals as TransactionStatus[])}
               options={[
                 { value: "PENDING", label: "Em aberto" },
+                { value: "RECEIVED", label: "Recebidos (Aguardando fatura)" },
                 { value: "PAID", label: "Pagos" },
               ]}
             />
@@ -716,15 +803,15 @@ function ExtratoContent() {
           </span>
         </p>
 
-        {filteredTransactions.some((tx) => tx.status === "PENDING") && (
+        {filteredTransactions.some((tx) => tx.status !== "PAID") && (
           <Button
             size="sm"
             variant="secondary"
             onClick={() => {
-              const pendingIds = filteredTransactions
-                .filter((tx) => tx.status === "PENDING")
+              const actionableIds = filteredTransactions
+                .filter((tx) => tx.status !== "PAID")
                 .map((tx) => tx.id);
-              setSelectedIds(new Set(pendingIds));
+              setSelectedIds(new Set(actionableIds));
             }}
           >
             Selecionar pendentes visíveis
@@ -867,17 +954,17 @@ function ExtratoContent() {
                     size="sm"
                     variant="sage"
                     className="flex-1 sm:flex-initial"
-                    disabled={selectedPendingIds.length === 0 || isSettling}
-                    onClick={() => void handleSettleIds(selectedPendingIds)}
+                    disabled={selectedActionableIds.length === 0 || isSettling}
+                    onClick={() => void handleSettleIds(selectedActionableIds)}
                   >
                     <CheckCircle size={15} weight="bold" />
-                    {selectedPendingIds.length > 0 ? (
+                    {selectedActionableIds.length > 0 ? (
                       <>
                         <span className="sm:hidden">
-                          Pagar ({selectedPendingIds.length})
+                          Quitar ({selectedActionableIds.length})
                         </span>
                         <span className="hidden sm:inline">
-                          Pagar selecionadas ({selectedPendingIds.length})
+                          Avançar / Quitar ({selectedActionableIds.length})
                         </span>
                       </>
                     ) : (

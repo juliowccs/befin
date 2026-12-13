@@ -135,7 +135,7 @@ export const transactions = sqliteTable(
     payment_method: text("payment_method", {
       enum: ["PIX_DEBIT", "CREDIT"],
     }).notNull(),
-    status: text("status", { enum: ["PAID", "PENDING"] }).notNull(),
+    status: text("status", { enum: ["PAID", "PENDING", "RECEIVED"] }).notNull(),
     from_envelope_id: text("from_envelope_id"),
     to_envelope_id: text("to_envelope_id"),
     third_party_id: text("third_party_id"),
