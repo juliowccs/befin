@@ -165,6 +165,7 @@ function NewTransactionForm({
       description: transaction?.description ?? "",
       date: transaction?.date ?? todayIsoDate(),
       paymentMethod: transaction?.payment_method ?? "PIX_DEBIT",
+      status: transaction?.status ?? "PAID",
       fromEnvelopeId: transaction
         ? (transaction.from_envelope_id ?? "__FREE__")
         : defaultExpenseEnvelope,
@@ -187,6 +188,7 @@ function NewTransactionForm({
   const txType = useWatch({ control, name: "type" });
   const amountInput = useWatch({ control, name: "amount" });
   const paymentMethod = useWatch({ control, name: "paymentMethod" });
+  const statusValue = useWatch({ control, name: "status" });
   const fromEnvelopeId = useWatch({ control, name: "fromEnvelopeId" });
   const toEnvelopeId = useWatch({ control, name: "toEnvelopeId" });
   const transferMode = useWatch({ control, name: "transferMode" });
@@ -298,13 +300,7 @@ function NewTransactionForm({
             ? "PENDING"
             : "PAID";
         const status = transaction
-          ? transaction.status === "PAID"
-            ? "PAID"
-            : transaction.status === "RECEIVED"
-              ? thirdPartyFlag && values.paymentMethod === "CREDIT"
-                ? "RECEIVED"
-                : "PAID"
-              : defaultStatus
+          ? (values.status ?? transaction.status)
           : defaultStatus;
 
         payload = {
@@ -519,6 +515,61 @@ function NewTransactionForm({
               </button>
             </div>
           </div>
+
+          {isEditing && (
+            <div className="flex flex-col gap-1.5">
+              <Label>Status</Label>
+              <div
+                className={cn(
+                  "grid gap-2",
+                  isThirdParty && paymentMethod === "CREDIT"
+                    ? "grid-cols-3"
+                    : "grid-cols-2"
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => setValue("status", "PENDING")}
+                  className={cn(
+                    "flex min-h-10 items-center justify-center rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all cursor-pointer",
+                    statusValue === "PENDING"
+                      ? "border-amber-text/30 bg-amber-bg text-amber-text shadow-sm"
+                      : "border-border-subtle bg-surface text-primary hover:bg-surface-lavender/60"
+                  )}
+                >
+                  {isThirdParty ? "A Receber" : "Em aberto"}
+                </button>
+                {isThirdParty && paymentMethod === "CREDIT" && (
+                  <button
+                    type="button"
+                    onClick={() => setValue("status", "RECEIVED")}
+                    className={cn(
+                      "flex min-h-10 items-center justify-center rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all cursor-pointer",
+                      statusValue === "RECEIVED"
+                        ? "border-accent bg-surface-lavender text-primary shadow-sm"
+                        : "border-border-subtle bg-surface text-primary hover:bg-surface-lavender/60"
+                    )}
+                  >
+                    Recebido
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setValue("status", "PAID")}
+                  className={cn(
+                    "flex min-h-10 items-center justify-center rounded-2xl border px-2.5 py-2 text-xs font-semibold transition-all cursor-pointer",
+                    statusValue === "PAID"
+                      ? "border-sage-text/30 bg-sage-bg text-sage-text shadow-sm"
+                      : "border-border-subtle bg-surface text-primary hover:bg-surface-lavender/60"
+                  )}
+                >
+                  {isThirdParty && paymentMethod === "PIX_DEBIT"
+                    ? "Reembolsado"
+                    : "Pago"}
+                </button>
+              </div>
+            </div>
+          )}
 
           {!isEditing && paymentMethod === "CREDIT" && (
             <div className="flex flex-col gap-1.5">

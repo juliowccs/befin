@@ -3,6 +3,7 @@ import { parseCentsInput } from "@/lib/money";
 import {
   envelopeColorSchema,
   paymentMethodSchema,
+  transactionStatusSchema,
   transactionTypeSchema,
 } from "./sync";
 
@@ -42,6 +43,7 @@ export const transactionFormSchema = z
       .max(200, "Descrição deve ter no máximo 200 caracteres."),
     date: isoDateInputSchema,
     paymentMethod: paymentMethodSchema,
+    status: transactionStatusSchema.optional(),
     fromEnvelopeId: z.string(),
     toEnvelopeId: z.string(),
     transferMode: z.enum(["ENVELOPES", "BANKS"]),

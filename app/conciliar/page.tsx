@@ -52,6 +52,27 @@ import {
   reconciliationFormSchema,
 } from "@/lib/schemas/forms";
 
+const YIELD_INPUTS_STORAGE_KEY = "befin_conciliar_yield_inputs_v1";
+
+function loadSavedYieldInputs(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(YIELD_INPUTS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const result: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === "string") result[k] = v;
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
 export default function ConciliarPage() {
   const { openNewTransaction, openSettings } = useAppShell();
   const { isPrivate, formatPrivateCents } = usePrivacyMode();
@@ -85,13 +106,25 @@ export default function ConciliarPage() {
     resolver: zodResolver(reconciliationFormSchema),
     defaultValues: {
       bankBalances: {},
-      yieldInputs: {},
+      yieldInputs: loadSavedYieldInputs(),
       notes: "",
     },
   });
 
   const watchedBalanceInputs = useWatch({ control, name: "bankBalances" });
   const watchedYieldInputs = useWatch({ control, name: "yieldInputs" });
+
+  React.useEffect(() => {
+    if (typeof window === "undefined" || !watchedYieldInputs) return;
+    try {
+      window.localStorage.setItem(
+        YIELD_INPUTS_STORAGE_KEY,
+        JSON.stringify(watchedYieldInputs)
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [watchedYieldInputs]);
 
   const envelopesById = React.useMemo(
     () => Object.fromEntries(envelopes.map((env) => [env.id, env])),
