@@ -414,6 +414,30 @@ function ExtratoContent() {
     }
   };
 
+  const loadMoreRef = React.useRef<HTMLDivElement | null>(null);
+  const hasMore = visibleCount < filteredTransactions.length;
+
+  React.useEffect(() => {
+    if (!hasMore) return;
+    const el = loadMoreRef.current;
+    if (!el) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setPagination((prev) => ({
+            key: filterKey,
+            count: (prev.key === filterKey ? prev.count : 40) + 40,
+          }));
+        }
+      },
+      { rootMargin: "300px" }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, filterKey]);
+
   const hasActiveFilters =
     searchQuery.trim() !== "" ||
     minPrice.trim() !== "" ||
@@ -897,22 +921,7 @@ function ExtratoContent() {
             ))}
           </AnimatePresence>
           {visibleCount < filteredTransactions.length && (
-            <div className="flex justify-center pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setPagination((prev) => ({
-                    key: filterKey,
-                    count: (prev.key === filterKey ? prev.count : 40) + 40,
-                  }))
-                }
-              >
-                Carregar mais ({filteredTransactions.length - visibleCount}{" "}
-                restantes)
-              </Button>
-            </div>
+            <div ref={loadMoreRef} className="h-4" aria-hidden="true" />
           )}
         </div>
       )}
