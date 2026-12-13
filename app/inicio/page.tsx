@@ -546,8 +546,8 @@ export default function InicioPage() {
           setEditSessionKey((k) => k + 1);
         }}
         onDelete={handleDeleteTransaction}
-        onSettle={(ids) =>
-          settleTransactionsInDb(ids).then(() => {
+        onSettle={(ids, options) =>
+          settleTransactionsInDb(ids, options).then(() => {
             toast.success("Lançamento quitado");
           })
         }

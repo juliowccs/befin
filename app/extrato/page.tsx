@@ -7,6 +7,7 @@ import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  Bank,
   CheckCircle,
   Copy,
   CreditCard,
@@ -14,6 +15,7 @@ import {
   Funnel,
   MagnifyingGlass,
   Users,
+  Wallet,
   WhatsappLogo,
   X,
 } from "@phosphor-icons/react";
@@ -21,6 +23,7 @@ import { BefinMascot } from "@/components/brand/befin-mascot";
 import { TransactionRow } from "@/components/transactions/transaction-row";
 import { DateRangeFilter } from "@/components/transactions/date-range-filter";
 import { PriceRangeFilter } from "@/components/transactions/price-range-filter";
+import { BankIcon } from "@/lib/bank-icons";
 
 const NewTransactionDialog = dynamic(
   () =>
@@ -47,22 +50,24 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { MultiSelect, type MultiSelectOption } from "@/components/ui/multi-select";
+import { Select, type SelectOptionItem } from "@/components/ui/select";
 import { getEnvelopeColorStyle, getEnvelopeIcon } from "@/lib/envelope-styles";
-import { Wallet } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import { useBefinData } from "@/hooks/use-befin-data";
 import { usePrivacyMode } from "@/hooks/use-privacy-mode";
 import {
+  assignBankToTransactionsInDb,
   deleteTransaction,
   restoreTransaction,
   settleTransactionsInDb,
 } from "@/lib/db";
 import { showUndoDeleteToast } from "@/lib/undo-toast";
-import type {
-  PaymentMethod,
-  TransactionRecord,
-  TransactionStatus,
-  TransactionType,
+import {
+  isTransactionMissingBank,
+  type PaymentMethod,
+  type TransactionRecord,
+  type TransactionStatus,
+  type TransactionType,
 } from "@/lib/ledger";
 import {
   buildWhatsAppShareUrl,
@@ -95,9 +100,16 @@ export default function ExtratoPage() {
   );
 }
 
+function resolveBankFilterFromParam(param: string | null): string[] {
+  if (param === "NONE") return ["__NONE__"];
+  if (param) return [param];
+  return [];
+}
+
 function ExtratoContent() {
   const searchParams = useSearchParams();
   const initialStatusParam = searchParams.get("status");
+  const bankParam = searchParams.get("bank");
   const initialStatus: TransactionStatus[] =
     initialStatusParam === "PENDING" ||
     initialStatusParam === "RECEIVED" ||
@@ -118,15 +130,28 @@ function ExtratoContent() {
   const [paymentMethodFilter, setPaymentMethodFilter] =
     React.useState<PaymentMethod[]>([]);
   const [envelopeFilter, setEnvelopeFilter] = React.useState<string[]>([]);
+  const [bankFilter, setBankFilter] = React.useState<string[]>(() =>
+    resolveBankFilterFromParam(bankParam)
+  );
   const [thirdPartyFilter, setThirdPartyFilter] = React.useState<string>("ALL");
   const [startDate, setStartDate] = React.useState<string>("");
   const [endDate, setEndDate] = React.useState<string>("");
+
+  const prevBankParamRef = React.useRef<string | null>(bankParam);
+  React.useEffect(() => {
+    if (prevBankParamRef.current !== bankParam) {
+      prevBankParamRef.current = bankParam;
+      setBankFilter(resolveBankFilterFromParam(bankParam));
+    }
+  }, [bankParam]);
 
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(
     () => new Set()
   );
   const [anchorIndex, setAnchorIndex] = React.useState<number | null>(null);
   const [isSettling, setIsSettling] = React.useState(false);
+  const [bulkBankId, setBulkBankId] = React.useState<string>("");
+  const [isAssigningBank, setIsAssigningBank] = React.useState(false);
   const [editingTransaction, setEditingTransaction] = React.useState<
     import("@/lib/ledger").TransactionRecord | null
   >(null);
@@ -144,6 +169,7 @@ function ExtratoContent() {
         statusFilter,
         paymentMethodFilter,
         envelopeFilter,
+        bankFilter,
         thirdPartyFilter,
         startDate,
         endDate,
@@ -156,6 +182,7 @@ function ExtratoContent() {
       statusFilter,
       paymentMethodFilter,
       envelopeFilter,
+      bankFilter,
       thirdPartyFilter,
       startDate,
       endDate,
@@ -174,6 +201,11 @@ function ExtratoContent() {
 
   const banksById = React.useMemo(
     () => Object.fromEntries(banks.map((b) => [b.id, b])),
+    [banks]
+  );
+
+  const activeBankIds = React.useMemo(
+    () => new Set(banks.map((b) => b.id)),
     [banks]
   );
 
@@ -304,6 +336,18 @@ function ExtratoContent() {
         }
       }
 
+      if (bankFilter.length > 0) {
+        const matchesNone =
+          bankFilter.includes("__NONE__") &&
+          isTransactionMissingBank(tx, activeBankIds);
+        const matchesBank =
+          (tx.bank_id != null && bankFilter.includes(tx.bank_id)) ||
+          (tx.to_bank_id != null && bankFilter.includes(tx.to_bank_id));
+        if (!matchesNone && !matchesBank) {
+          return false;
+        }
+      }
+
       if (thirdPartyFilter === "__OWN__") {
         if (tx.third_party_id != null) return false;
       } else if (thirdPartyFilter !== "ALL") {
@@ -321,6 +365,8 @@ function ExtratoContent() {
     statusFilter,
     paymentMethodFilter,
     envelopeFilter,
+    bankFilter,
+    activeBankIds,
     thirdPartyFilter,
     startDate,
     endDate,
@@ -380,12 +426,15 @@ function ExtratoContent() {
 
   const settleLockRef = React.useRef(false);
 
-  const handleSettleIds = async (ids: string[]) => {
+  const handleSettleIds = async (
+    ids: string[],
+    options?: { bankId?: string | null }
+  ) => {
     if (ids.length === 0 || settleLockRef.current) return;
     settleLockRef.current = true;
     setIsSettling(true);
     try {
-      await settleTransactionsInDb(ids);
+      await settleTransactionsInDb(ids, options);
       setSelectedIds(new Set());
       setAnchorIndex(null);
       toast.success(
@@ -398,6 +447,35 @@ function ExtratoContent() {
     } finally {
       settleLockRef.current = false;
       setIsSettling(false);
+    }
+  };
+
+  const handleBulkAssignBank = async () => {
+    if (!bulkBankId || selectedTransactions.length === 0 || isAssigningBank) {
+      return;
+    }
+    setIsAssigningBank(true);
+    try {
+      const updated = await assignBankToTransactionsInDb(
+        selectedTransactions.map((tx) => tx.id),
+        bulkBankId
+      );
+      if (updated > 0) {
+        toast.success(
+          updated === 1
+            ? "Banco aplicado a 1 lançamento"
+            : `Banco aplicado a ${updated} lançamentos`
+        );
+      } else {
+        toast.info("Nenhum lançamento elegível foi alterado");
+      }
+      setSelectedIds(new Set());
+      setAnchorIndex(null);
+      setBulkBankId("");
+    } catch {
+      toast.error("Não foi possível aplicar o banco aos lançamentos.");
+    } finally {
+      setIsAssigningBank(false);
     }
   };
 
@@ -446,6 +524,7 @@ function ExtratoContent() {
     statusFilter.length > 0 ||
     paymentMethodFilter.length > 0 ||
     envelopeFilter.length > 0 ||
+    bankFilter.length > 0 ||
     thirdPartyFilter !== "ALL" ||
     startDate !== "" ||
     endDate !== "";
@@ -672,6 +751,7 @@ function ExtratoContent() {
                   setStatusFilter([]);
                   setPaymentMethodFilter([]);
                   setEnvelopeFilter([]);
+                  setBankFilter([]);
                   setThirdPartyFilter("ALL");
                   setStartDate("");
                   setEndDate("");
@@ -773,7 +853,7 @@ function ExtratoContent() {
             />
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-start gap-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-start gap-2.5 flex-wrap">
             <DateRangeFilter
               startDate={startDate}
               endDate={endDate}
@@ -781,7 +861,7 @@ function ExtratoContent() {
                 setStartDate(nextStart);
                 setEndDate(nextEnd);
               }}
-              className="flex-1 max-w-md"
+              className="flex-1 min-w-[220px] max-w-md"
             />
             <PriceRangeFilter
               minPrice={minPrice}
@@ -790,8 +870,36 @@ function ExtratoContent() {
                 setMinPrice(nextMin);
                 setMaxPrice(nextMax);
               }}
-              className="flex-1 max-w-md"
+              className="flex-1 min-w-[220px] max-w-md"
             />
+            {banks.length > 0 && (
+              <div className="flex-1 min-w-[200px] sm:max-w-xs">
+                <MultiSelect
+                  aria-label="Filtrar por banco"
+                  placeholder="Todos os bancos"
+                  values={bankFilter}
+                  onChange={setBankFilter}
+                  options={[
+                    {
+                      value: "__NONE__",
+                      label: "Sem banco",
+                      icon: (
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-amber-bg text-amber-text">
+                          <Bank size={14} weight="duotone" />
+                        </span>
+                      ),
+                    },
+                    ...banks.map(
+                      (bank): MultiSelectOption => ({
+                        value: bank.id,
+                        label: bank.name,
+                        icon: <BankIcon name={bank.name} />,
+                      })
+                    ),
+                  ]}
+                />
+              </div>
+            )}
           </div>
 
           {thirdParties.length > 0 && (
@@ -1008,6 +1116,44 @@ function ExtratoContent() {
                   </Button>
                 </div>
               </div>
+
+              {banks.length > 0 && (
+                <div className="mt-2.5 flex flex-col gap-2 border-t border-white/15 pt-2.5 sm:flex-row sm:items-center">
+                  <span className="text-xs font-medium text-accent-soft shrink-0">
+                    Atribuir banco em lote:
+                  </span>
+                  <div className="flex flex-1 items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <Select
+                        aria-label="Selecionar banco para aplicar em lote"
+                        value={bulkBankId}
+                        disabled={isAssigningBank}
+                        onChange={(e) => setBulkBankId(e.target.value)}
+                        className="min-h-9 py-1.5 text-xs"
+                        options={[
+                          { value: "", label: "Escolher banco..." },
+                          ...banks.map(
+                            (bank): SelectOptionItem => ({
+                              value: bank.id,
+                              label: bank.name,
+                              icon: <BankIcon name={bank.name} />,
+                            })
+                          ),
+                        ]}
+                      />
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={!bulkBankId || isAssigningBank}
+                      onClick={() => void handleBulkAssignBank()}
+                    >
+                      <Bank size={14} weight="bold" />
+                      Aplicar banco
+                    </Button>
+                  </div>
+                </div>
+              )}
             </motion.div>
           </div>
         )}

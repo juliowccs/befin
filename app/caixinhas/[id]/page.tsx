@@ -127,12 +127,15 @@ export default function CaixinhaExtratoPage() {
     setIsDetailOpen(true);
   };
 
-  const handleSettleIds = async (ids: string[]) => {
+  const handleSettleIds = async (
+    ids: string[],
+    options?: { bankId?: string | null }
+  ) => {
     if (ids.length === 0 || settleLockRef.current) return;
     settleLockRef.current = true;
     setIsSettling(true);
     try {
-      await settleTransactionsInDb(ids);
+      await settleTransactionsInDb(ids, options);
       toast.success(
         ids.length === 1
           ? "Lançamento quitado"

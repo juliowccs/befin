@@ -18,6 +18,8 @@ import {
 } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Select, type SelectOptionItem } from "@/components/ui/select";
 import {
   Drawer,
   DrawerCloseButton,
@@ -45,7 +47,10 @@ export interface TransactionDetailDrawerProps {
   banksById: Record<string, BankRecord>;
   onEdit?: (tx: TransactionRecord) => void;
   onDelete?: (tx: TransactionRecord) => void | Promise<void>;
-  onSettle?: (ids: string[]) => void | Promise<void>;
+  onSettle?: (
+    ids: string[],
+    options?: { bankId?: string | null }
+  ) => void | Promise<void>;
   isSettling?: boolean;
 }
 
@@ -144,7 +149,44 @@ export function TransactionDetailDrawer({
   >(null);
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [isLocalSettling, setIsLocalSettling] = React.useState(false);
+  const [settleBankOverride, setSettleBankOverride] = React.useState<{
+    key: string;
+    bankId: string;
+  } | null>(null);
   const actionLockRef = React.useRef(false);
+
+  const banksList = React.useMemo(() => Object.values(banksById), [banksById]);
+
+  const activeTx: TransactionRecord | null = React.useMemo(() => {
+    if (transactions.length === 0) return null;
+    if (transactions.length === 1) return transactions[0] ?? null;
+    if (focusedTxId) {
+      return transactions.find((tx) => tx.id === focusedTxId) ?? null;
+    }
+    return null;
+  }, [transactions, focusedTxId]);
+
+  const actionableForBankSelect = React.useMemo(() => {
+    if (activeTx) {
+      return activeTx.status === "PENDING" || activeTx.status === "RECEIVED"
+        ? [activeTx]
+        : [];
+    }
+    return transactions.filter(
+      (tx) => tx.status === "PENDING" || tx.status === "RECEIVED"
+    );
+  }, [activeTx, transactions]);
+
+  const shouldShowSettleBankSelect = React.useMemo(
+    () =>
+      banksList.length > 0 &&
+      Boolean(onSettle) &&
+      actionableForBankSelect.length > 0 &&
+      actionableForBankSelect.some(
+        (tx) => tx.payment_method === "CREDIT" || !tx.bank_id
+      ),
+    [banksList.length, onSettle, actionableForBankSelect]
+  );
 
   React.useEffect(() => {
     if (!open) {
@@ -158,14 +200,25 @@ export function TransactionDetailDrawer({
     setConfirmingDeleteId(null);
   }, [transactions]);
 
-  const activeTx: TransactionRecord | null = React.useMemo(() => {
-    if (transactions.length === 0) return null;
-    if (transactions.length === 1) return transactions[0] ?? null;
-    if (focusedTxId) {
-      return transactions.find((tx) => tx.id === focusedTxId) ?? null;
-    }
-    return null;
-  }, [transactions, focusedTxId]);
+  const settleBankScopeKey = React.useMemo(
+    () => actionableForBankSelect.map((tx) => tx.id).join(","),
+    [actionableForBankSelect]
+  );
+
+  const defaultSettleBankId = React.useMemo(() => {
+    if (actionableForBankSelect.length === 0) return "__KEEP__";
+    const firstBankId = actionableForBankSelect[0]?.bank_id ?? null;
+    const allShareBank =
+      Boolean(firstBankId) &&
+      Boolean(firstBankId && banksById[firstBankId]) &&
+      actionableForBankSelect.every((tx) => tx.bank_id === firstBankId);
+    return allShareBank && firstBankId ? firstBankId : "__KEEP__";
+  }, [actionableForBankSelect, banksById]);
+
+  const selectedSettleBankId =
+    settleBankOverride?.key === settleBankScopeKey
+      ? settleBankOverride.bankId
+      : defaultSettleBankId;
 
   const busy = isSettling || isLocalSettling || isDeleting;
 
@@ -174,12 +227,50 @@ export function TransactionDetailDrawer({
     actionLockRef.current = true;
     setIsLocalSettling(true);
     try {
-      await onSettle(ids);
+      const settleOptions =
+        shouldShowSettleBankSelect &&
+        selectedSettleBankId &&
+        selectedSettleBankId !== "__KEEP__"
+          ? { bankId: selectedSettleBankId }
+          : undefined;
+      await onSettle(ids, settleOptions);
       onOpenChange(false);
     } finally {
       actionLockRef.current = false;
       setIsLocalSettling(false);
     }
+  };
+
+  const renderSettleBankSelector = (selectId: string) => {
+    if (!shouldShowSettleBankSelect) return null;
+    return (
+      <div className="flex flex-col gap-1.5 rounded-2xl border border-border-subtle bg-canvas p-3">
+        <Label htmlFor={selectId} className="text-xs">
+          Banco da fatura / recebimento (opcional)
+        </Label>
+        <Select
+          id={selectId}
+          value={selectedSettleBankId}
+          disabled={busy}
+          onChange={(e) =>
+            setSettleBankOverride({
+              key: settleBankScopeKey,
+              bankId: e.target.value,
+            })
+          }
+          options={[
+            { value: "__KEEP__", label: "Manter atual (não alterar)" },
+            ...banksList.map(
+              (b): SelectOptionItem => ({
+                value: b.id,
+                label: b.name,
+                icon: <BankIcon name={b.name} />,
+              })
+            ),
+          ]}
+        />
+      </div>
+    );
   };
 
   const handleConfirmDelete = async (tx: TransactionRecord) => {
@@ -409,8 +500,10 @@ export function TransactionDetailDrawer({
               </div>
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border-subtle">
-              {(tx.status === "PENDING" || tx.status === "RECEIVED") && onSettle && (
+            <div className="flex flex-col gap-3 pt-2 border-t border-border-subtle">
+              {renderSettleBankSelector("settle-bank-single")}
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {(tx.status === "PENDING" || tx.status === "RECEIVED") && onSettle && (
                 <Button
                   size="sm"
                   variant={
@@ -458,6 +551,7 @@ export function TransactionDetailDrawer({
                   Excluir
                 </Button>
               )}
+              </div>
             </div>
           )}
         </div>
@@ -605,25 +699,28 @@ export function TransactionDetailDrawer({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border-subtle">
-            {actionableIds.length > 0 && onSettle && (
+          <div className="flex flex-col gap-3 pt-2 border-t border-border-subtle">
+            {renderSettleBankSelector("settle-bank-group")}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {actionableIds.length > 0 && onSettle && (
+                <Button
+                  size="sm"
+                  variant="sage"
+                  disabled={busy}
+                  onClick={() => void handleSettle(actionableIds)}
+                >
+                  <CheckCircle size={15} weight="bold" />
+                  Avançar / Quitar ({actionableIds.length})
+                </Button>
+              )}
               <Button
                 size="sm"
-                variant="sage"
-                disabled={busy}
-                onClick={() => void handleSettle(actionableIds)}
+                variant="outline"
+                onClick={() => onOpenChange(false)}
               >
-                <CheckCircle size={15} weight="bold" />
-                Avançar / Quitar ({actionableIds.length})
+                Fechar
               </Button>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
-              Fechar
-            </Button>
+            </div>
           </div>
         </div>
       </>

@@ -3,16 +3,24 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { Check, PencilSimple, Plus, Trash } from "@phosphor-icons/react";
 import { BankIcon } from "@/lib/bank-icons";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TabsContent } from "@/components/ui/tabs";
 import { useBefinData } from "@/hooks/use-befin-data";
 import { usePrivacyMode } from "@/hooks/use-privacy-mode";
-import { addBank, deleteBank, restoreBank, updateBank } from "@/lib/db";
+import {
+  addBank,
+  addTransaction,
+  deleteBank,
+  restoreBank,
+  todayIsoDate,
+  updateBank,
+} from "@/lib/db";
 import { formatCentsDecimal, parseCentsInput } from "@/lib/money";
 import { showUndoDeleteToast } from "@/lib/undo-toast";
 import { type BankFormValues, bankFormSchema } from "@/src/lib/schemas/forms";
@@ -24,22 +32,46 @@ export function SettingsBanksTab() {
   const [confirmingDeleteBankId, setConfirmingDeleteBankId] = React.useState<
     string | null
   >(null);
+  const [createInitialIncome, setCreateInitialIncome] = React.useState(true);
 
   const addBankForm = useForm<BankFormValues>({
     resolver: zodResolver(bankFormSchema),
     defaultValues: { name: "", balance: "" },
   });
+  const watchedAddBalance = useWatch({
+    control: addBankForm.control,
+    name: "balance",
+  });
+  const parsedAddBalanceCents = parseCentsInput(watchedAddBalance ?? "");
+
   const editBankForm = useForm<BankFormValues>({
     resolver: zodResolver(bankFormSchema),
     defaultValues: { name: "", balance: "" },
   });
 
   const handleAddBank = async (values: BankFormValues) => {
-    await addBank({
+    const balanceCents = parseCentsInput(values.balance);
+    const createdBank = await addBank({
       name: values.name,
-      balance_cents: parseCentsInput(values.balance),
+      balance_cents: balanceCents,
     });
+    if (balanceCents > 0 && createInitialIncome) {
+      await addTransaction({
+        type: "INCOME",
+        amount_cents: balanceCents,
+        description: `Saldo inicial — ${createdBank.name}`,
+        date: todayIsoDate(),
+        payment_method: "PIX_DEBIT",
+        status: "PAID",
+        from_envelope_id: null,
+        to_envelope_id: null,
+        third_party_id: null,
+        bank_id: createdBank.id,
+        to_bank_id: null,
+      });
+    }
     addBankForm.reset();
+    setCreateInitialIncome(true);
     toast.success("Banco cadastrado");
   };
 
@@ -88,6 +120,15 @@ export function SettingsBanksTab() {
             )}
           </div>
         </div>
+        {parsedAddBalanceCents > 0 && (
+          <label className="flex items-center gap-2 pt-0.5 text-xs font-medium text-primary cursor-pointer select-none">
+            <Checkbox
+              checked={createInitialIncome}
+              onCheckedChange={setCreateInitialIncome}
+            />
+            <span>Lançar como saldo inicial no Saldo Livre (Receita)</span>
+          </label>
+        )}
         <Button
           type="submit"
           size="sm"

@@ -376,7 +376,7 @@ export async function restoreTransaction(id: string): Promise<boolean> {
 
 export async function settleTransactionsInDb(
   transactionIds: string[],
-  options?: { forcePaid?: boolean }
+  options?: { forcePaid?: boolean; bankId?: string | null }
 ): Promise<number> {
   if (transactionIds.length === 0) return 0;
   const now = Date.now();
@@ -392,11 +392,44 @@ export async function settleTransactionsInDb(
         if (nextStatus) {
           await db.transactions.update(id, {
             status: nextStatus,
+            ...(options?.bankId !== undefined
+              ? { bank_id: options.bankId }
+              : {}),
             updated_at: now,
           });
           updatedCount += 1;
         }
       }
+    }
+  });
+
+  if (updatedCount > 0) {
+    notifyLocalMutation();
+  }
+  return updatedCount;
+}
+
+export async function assignBankToTransactionsInDb(
+  transactionIds: string[],
+  bankId: string | null
+): Promise<number> {
+  if (transactionIds.length === 0) return 0;
+  const now = Date.now();
+  let updatedCount = 0;
+
+  await db.transaction("rw", db.transactions, async () => {
+    for (const id of transactionIds) {
+      const tx = await db.transactions.get(id);
+      if (!tx || !isActive(tx)) continue;
+      // Envelope-only transfers do not affect physical bank balances
+      if (tx.type === "TRANSFER" && tx.to_bank_id == null) continue;
+      if ((tx.bank_id ?? null) === bankId) continue;
+
+      await db.transactions.update(id, {
+        bank_id: bankId,
+        updated_at: now,
+      });
+      updatedCount += 1;
     }
   });
 

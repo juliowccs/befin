@@ -3,15 +3,18 @@
 import { BankIcon } from "@/lib/bank-icons";
 
 import * as React from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  ArrowRight,
   Bank,
   FloppyDisk,
   Plus,
   Scales,
+  WarningCircle,
 } from "@phosphor-icons/react";
 import { BefinMascot } from "@/components/brand/befin-mascot";
 import { useAppShell } from "@/components/layout/app-shell";
@@ -38,7 +41,11 @@ import {
   updateBank,
 } from "@/lib/db";
 import { showUndoDeleteToast } from "@/lib/undo-toast";
-import { calculateReconciliation } from "@/lib/ledger";
+import {
+  calculateBankReconciliationSnapshot,
+  calculatePerBankReconciliations,
+  calculateReconciliation,
+} from "@/lib/ledger";
 import {
   formatCentsDecimal,
   maskCurrencyInput,
@@ -90,6 +97,7 @@ export default function ConciliarPage() {
     null
   );
   const [detailTxId, setDetailTxId] = React.useState<string | null>(null);
+  const [auditBankFilter, setAuditBankFilter] = React.useState<string>("ALL");
 
   const yieldHistory = React.useMemo(
     () => computeYieldHistory(reconciliations, transactions, envelopes),
@@ -185,6 +193,48 @@ export default function ConciliarPage() {
       }),
     [snapshot.expectedBankBalanceCents, actualCents, totalYieldCents, envelopes]
   );
+
+  const bankSnapshot = React.useMemo(
+    () => calculateBankReconciliationSnapshot(transactions, banks),
+    [transactions, banks]
+  );
+
+  const perBankReconciliations = React.useMemo(
+    () =>
+      calculatePerBankReconciliations({
+        banks: effectiveBankValues.map((item) => ({
+          id: item.bank.id,
+          name: item.bank.name,
+          actualCents: item.balanceCents,
+          yieldCents: item.yieldCents,
+        })),
+        expectedByBank: bankSnapshot.expectedByBank,
+        envelopes,
+      }),
+    [effectiveBankValues, bankSnapshot.expectedByBank, envelopes]
+  );
+
+  const perBankById = React.useMemo(
+    () => Object.fromEntries(perBankReconciliations.map((item) => [item.bankId, item])),
+    [perBankReconciliations]
+  );
+
+  const divergentBanks = React.useMemo(
+    () =>
+      perBankReconciliations.filter((item) => item.result.discrepancyCents !== 0),
+    [perBankReconciliations]
+  );
+
+  const auditTransactions = React.useMemo(() => {
+    const filtered =
+      auditBankFilter === "ALL"
+        ? transactions
+        : transactions.filter(
+            (tx) =>
+              tx.bank_id === auditBankFilter || tx.to_bank_id === auditBankFilter
+          );
+    return filtered.slice(0, 10);
+  }, [transactions, auditBankFilter]);
 
   const persistBankBalances = async () => {
     for (const item of effectiveBankValues) {
@@ -286,16 +336,45 @@ export default function ConciliarPage() {
               </Button>
             </div>
           ) : (
-            effectiveBankValues.map(({ bank, balanceRaw, yieldRaw }) => (
+            effectiveBankValues.map(({ bank, balanceRaw, yieldRaw }) => {
+              const perBank = perBankById[bank.id];
+              const perBankStatus = perBank?.result.status;
+              const perBankDiff = perBank?.result.discrepancyCents ?? 0;
+              return (
               <div
                 key={bank.id}
                 className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-canvas p-4"
               >
-                <div className="flex items-center gap-2">
-                  <BankIcon name={bank.name} />
-                  <h3 className="font-display text-base font-bold text-primary">
-                    {bank.name}
-                  </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <BankIcon name={bank.name} />
+                    <div className="min-w-0">
+                      <h3 className="font-display text-base font-bold text-primary truncate">
+                        {bank.name}
+                      </h3>
+                      {bankSnapshot.isPerBankTrackingReady && perBank && (
+                        <p className="text-xs text-text-secondary tabular-nums">
+                          Esperado:{" "}
+                          <span className="font-semibold text-primary">
+                            {formatPrivateCents(perBank.result.expectedCents)}
+                          </span>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {bankSnapshot.isPerBankTrackingReady && perBank && (
+                    <Badge
+                      variant={perBankStatus === "DEFICIT" ? "coral" : "sage"}
+                      className="tabular-nums"
+                    >
+                      {perBankStatus === "MATCHED"
+                        ? "Bateu exato"
+                        : perBankStatus === "SURPLUS"
+                          ? `Sobrou ${isPrivate ? "" : "+"}${formatPrivateCents(perBankDiff)}`
+                          : `Faltou ${formatPrivateCents(perBankDiff)}`}
+                    </Badge>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -354,7 +433,34 @@ export default function ConciliarPage() {
                   </div>
                 </div>
               </div>
-            ))
+              );
+            })
+          )}
+
+          {banks.length > 0 && !bankSnapshot.isPerBankTrackingReady && (
+            <div className="flex flex-col gap-2 rounded-2xl border border-amber-text/20 bg-amber-bg/45 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-2.5 text-xs text-primary">
+                <WarningCircle
+                  size={18}
+                  weight="duotone"
+                  className="mt-0.5 shrink-0 text-amber-text"
+                />
+                <span>
+                  Rastreio por banco indisponível: há{" "}
+                  <strong className="tabular-nums">
+                    {bankSnapshot.unattributedTransactionIds.length}
+                  </strong>{" "}
+                  lançamento(s) sem banco definido.
+                </span>
+              </div>
+              <Link
+                href="/extrato?bank=NONE"
+                className="inline-flex shrink-0 items-center gap-1 self-start rounded-xl bg-surface px-3 py-1.5 text-xs font-semibold text-primary border border-border-subtle hover:border-accent transition-colors cursor-pointer sm:self-auto"
+              >
+                Ajeitar lançamentos sem banco
+                <ArrowRight size={13} weight="bold" />
+              </Link>
+            </div>
           )}
         </CardContent>
       </Card>
@@ -570,6 +676,22 @@ export default function ConciliarPage() {
               Confira se entrou alguma receita não lançada ou um reembolso de terceiro que ainda está como pendente.
             </div>
 
+            {bankSnapshot.isPerBankTrackingReady && divergentBanks.length > 0 && (
+              <div className="rounded-2xl bg-surface/90 p-3.5 text-xs text-primary border border-sage-text/20">
+                <span className="font-semibold">Divergência por banco: </span>
+                <span className="tabular-nums">
+                  {divergentBanks
+                    .map(
+                      (item) =>
+                        `${item.bankName} (${
+                          item.result.discrepancyCents > 0 && !isPrivate ? "+" : ""
+                        }${formatPrivateCents(item.result.discrepancyCents)})`
+                    )
+                    .join(" • ")}
+                </span>
+              </div>
+            )}
+
             <div className="flex flex-col gap-2.5">
               <div className="flex-1 flex flex-col gap-1">
                 <Input
@@ -634,6 +756,19 @@ export default function ConciliarPage() {
                     revise os lançamentos abaixo para encontrar o gasto não
                     registrado.
                   </p>
+                  {bankSnapshot.isPerBankTrackingReady && divergentBanks.length > 0 && (
+                    <p className="mt-2 rounded-xl bg-surface/80 px-3 py-2 text-xs font-semibold text-primary tabular-nums">
+                      Divergência em:{" "}
+                      {divergentBanks
+                        .map(
+                          (item) =>
+                            `${item.bankName} (${
+                              item.result.discrepancyCents > 0 && !isPrivate ? "+" : ""
+                            }${formatPrivateCents(item.result.discrepancyCents)})`
+                        )
+                        .join(" • ")}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -667,10 +802,49 @@ export default function ConciliarPage() {
                 Verifique se algum Pix, débito ou valor no cartão ficou
                 divergente.
               </CardDescription>
+              {bankSnapshot.isPerBankTrackingReady && banks.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-2">
+                  <button
+                    type="button"
+                    aria-pressed={auditBankFilter === "ALL"}
+                    onClick={() => setAuditBankFilter("ALL")}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                      auditBankFilter === "ALL"
+                        ? "bg-primary text-white"
+                        : "bg-surface-lavender text-primary hover:bg-surface-lavender-strong"
+                    }`}
+                  >
+                    Todos
+                  </button>
+                  {banks.map((bank) => {
+                    const isDivergent = divergentBanks.some(
+                      (d) => d.bankId === bank.id
+                    );
+                    const isSelected = auditBankFilter === bank.id;
+                    return (
+                      <button
+                        key={bank.id}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => setAuditBankFilter(bank.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                          isSelected
+                            ? "bg-primary text-white"
+                            : isDivergent
+                              ? "bg-coral-bg text-coral-text ring-1 ring-coral-text/30 hover:bg-coral-bg/80"
+                              : "bg-surface-lavender text-primary hover:bg-surface-lavender-strong"
+                        }`}
+                      >
+                        {bank.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </CardHeader>
             <CardContent className="flex flex-col gap-2">
               <AnimatePresence initial={false} mode="popLayout">
-                {transactions.slice(0, 10).map((tx) => (
+                {auditTransactions.map((tx) => (
                   <TransactionRow
                     key={tx.id}
                     transaction={tx}
@@ -790,8 +964,8 @@ export default function ConciliarPage() {
             });
           })
         }
-        onSettle={(ids) =>
-          settleTransactionsInDb(ids).then(() => {
+        onSettle={(ids, options) =>
+          settleTransactionsInDb(ids, options).then(() => {
             toast.success("Lançamento quitado");
           })
         }

@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  type BankRecord,
   type EnvelopeRecord,
   type ThirdPartyRecord,
   type TransactionRecord,
+  calculateBankReconciliationSnapshot,
   calculateLedgerSnapshot,
+  calculatePerBankReconciliations,
   calculateReconciliation,
   createDistributionTransfers,
+  getTransactionBankImpacts,
+  isTransactionMissingBank,
   settleTransactions,
 } from "@/lib/ledger";
 
@@ -44,6 +49,30 @@ const envelopes: EnvelopeRecord[] = [
 const thirdParties: ThirdPartyRecord[] = [
   { id: "tp-1", name: "Pessoa A", updated_at: BASE_TIME, deleted_at: null },
   { id: "tp-2", name: "Pessoa B", updated_at: BASE_TIME, deleted_at: null },
+];
+
+const banks: BankRecord[] = [
+  {
+    id: "bank-nubank",
+    name: "Nubank",
+    balance_cents: 0,
+    updated_at: BASE_TIME,
+    deleted_at: null,
+  },
+  {
+    id: "bank-itau",
+    name: "Itaú",
+    balance_cents: 0,
+    updated_at: BASE_TIME,
+    deleted_at: null,
+  },
+  {
+    id: "bank-deleted",
+    name: "Banco Antigo",
+    balance_cents: 0,
+    updated_at: BASE_TIME,
+    deleted_at: BASE_TIME + 50,
+  },
 ];
 
 function makeTx(
@@ -414,5 +443,223 @@ describe("ledger domain rules", () => {
     expect(snap.envelopeBalances["env-emergency"]).toBe(100000);
     expect(snap.totalEnvelopesCents).toBe(100000);
     expect(snap.expectedBankBalanceCents).toBe(100000);
+  });
+
+  it("computes per-bank expected balances and preserves the invariant sum(expectedByBank) + unattributedCents === expectedBankBalanceCents", () => {
+    const txs: TransactionRecord[] = [
+      // INCOME into Nubank: +1500.00
+      makeTx({
+        id: "tx-in-nu",
+        type: "INCOME",
+        amount_cents: 150000,
+        to_envelope_id: "env-emergency",
+        bank_id: "bank-nubank",
+      }),
+      // Envelope-only transfer: zero physical impact, never flagged as missing bank
+      makeTx({
+        id: "tx-env-transfer",
+        type: "TRANSFER",
+        amount_cents: 30000,
+        from_envelope_id: "env-emergency",
+        to_envelope_id: "env-essentials",
+        bank_id: null,
+        to_bank_id: null,
+      }),
+      // Bank-to-bank transfer Nubank -> Itaú: -400.00 Nubank, +400.00 Itaú
+      makeTx({
+        id: "tx-bank-transfer",
+        type: "TRANSFER",
+        amount_cents: 40000,
+        from_envelope_id: "env-emergency",
+        to_envelope_id: "env-emergency",
+        bank_id: "bank-nubank",
+        to_bank_id: "bank-itau",
+      }),
+      // Own PIX/DEBIT expense on Itaú: -100.00 Itaú
+      makeTx({
+        id: "tx-own-pix",
+        type: "EXPENSE",
+        amount_cents: 10000,
+        payment_method: "PIX_DEBIT",
+        status: "PAID",
+        from_envelope_id: "env-essentials",
+        bank_id: "bank-itau",
+      }),
+      // Own CREDIT PENDING on Nubank: 0 physical impact yet
+      makeTx({
+        id: "tx-own-credit-pending",
+        type: "EXPENSE",
+        amount_cents: 25000,
+        payment_method: "CREDIT",
+        status: "PENDING",
+        from_envelope_id: "env-leisure",
+        bank_id: "bank-nubank",
+      }),
+      // Own CREDIT PAID on Nubank: -200.00 Nubank
+      makeTx({
+        id: "tx-own-credit-paid",
+        type: "EXPENSE",
+        amount_cents: 20000,
+        payment_method: "CREDIT",
+        status: "PAID",
+        from_envelope_id: "env-leisure",
+        bank_id: "bank-nubank",
+      }),
+      // Third-party PIX PENDING on Itaú: -50.00 Itaú
+      makeTx({
+        id: "tx-tp-pix-pending",
+        type: "EXPENSE",
+        amount_cents: 5000,
+        payment_method: "PIX_DEBIT",
+        status: "PENDING",
+        third_party_id: "tp-1",
+        bank_id: "bank-itau",
+      }),
+      // Third-party PIX PAID: 0 physical impact (reimbursed)
+      makeTx({
+        id: "tx-tp-pix-paid",
+        type: "EXPENSE",
+        amount_cents: 7000,
+        payment_method: "PIX_DEBIT",
+        status: "PAID",
+        third_party_id: "tp-1",
+        bank_id: null,
+      }),
+      // Third-party CREDIT PENDING: 0 physical impact
+      makeTx({
+        id: "tx-tp-credit-pending",
+        type: "EXPENSE",
+        amount_cents: 18000,
+        payment_method: "CREDIT",
+        status: "PENDING",
+        third_party_id: "tp-2",
+        bank_id: null,
+      }),
+      // Third-party CREDIT RECEIVED on Itaú: +120.00 Itaú
+      makeTx({
+        id: "tx-tp-credit-received",
+        type: "EXPENSE",
+        amount_cents: 12000,
+        payment_method: "CREDIT",
+        status: "RECEIVED",
+        third_party_id: "tp-2",
+        bank_id: "bank-itau",
+      }),
+      // Third-party CREDIT PAID: 0 physical impact
+      makeTx({
+        id: "tx-tp-credit-paid",
+        type: "EXPENSE",
+        amount_cents: 9000,
+        payment_method: "CREDIT",
+        status: "PAID",
+        third_party_id: "tp-2",
+        bank_id: "bank-nubank",
+      }),
+    ];
+
+    const activeBankIds = new Set(["bank-nubank", "bank-itau"]);
+    expect(isTransactionMissingBank(txs[1], activeBankIds)).toBe(false);
+    expect(isTransactionMissingBank(txs[4], activeBankIds)).toBe(false);
+    expect(getTransactionBankImpacts(txs[1])).toEqual([]);
+    expect(getTransactionBankImpacts(txs[4])).toEqual([]);
+
+    const bankSnap = calculateBankReconciliationSnapshot(txs, banks);
+    const ledgerSnap = calculateLedgerSnapshot(txs, envelopes, thirdParties);
+
+    // Nubank: +150000 - 40000 - 20000 = 90000
+    // Itaú: +40000 - 10000 - 5000 + 12000 = 37000
+    expect(bankSnap.expectedByBank["bank-nubank"]).toBe(90000);
+    expect(bankSnap.expectedByBank["bank-itau"]).toBe(37000);
+    expect(bankSnap.expectedByBank["bank-deleted"]).toBeUndefined();
+    expect(bankSnap.unattributedCents).toBe(0);
+    expect(bankSnap.unattributedTransactionIds).toEqual([]);
+    expect(bankSnap.isPerBankTrackingReady).toBe(true);
+
+    const sumByBank = Object.values(bankSnap.expectedByBank).reduce(
+      (sum, val) => sum + val,
+      0
+    );
+    expect(sumByBank + bankSnap.unattributedCents).toBe(
+      ledgerSnap.expectedBankBalanceCents
+    );
+
+    const perBank = calculatePerBankReconciliations({
+      banks: [
+        { id: "bank-nubank", name: "Nubank", actualCents: 92500, yieldCents: 2500 }, // 90000 adjusted -> MATCHED
+        { id: "bank-itau", name: "Itaú", actualCents: 35000, yieldCents: 0 }, // 35000 vs 37000 -> DEFICIT (-2000)
+      ],
+      expectedByBank: bankSnap.expectedByBank,
+      envelopes,
+    });
+    expect(perBank[0].result.status).toBe("MATCHED");
+    expect(perBank[0].result.discrepancyCents).toBe(0);
+    expect(perBank[1].result.status).toBe("DEFICIT");
+    expect(perBank[1].result.discrepancyCents).toBe(-2000);
+  });
+
+  it("flags transactions with null or soft-deleted bank_id as unattributed while keeping the sum invariant", () => {
+    const txs: TransactionRecord[] = [
+      makeTx({
+        id: "tx-in-nu",
+        type: "INCOME",
+        amount_cents: 100000,
+        bank_id: "bank-nubank",
+      }),
+      makeTx({
+        id: "tx-missing-bank",
+        type: "EXPENSE",
+        amount_cents: 15000,
+        payment_method: "PIX_DEBIT",
+        status: "PAID",
+        bank_id: null,
+      }),
+      makeTx({
+        id: "tx-deleted-bank",
+        type: "EXPENSE",
+        amount_cents: 5000,
+        payment_method: "CREDIT",
+        status: "PAID",
+        bank_id: "bank-deleted",
+      }),
+      // Soft-deleted tx should be ignored completely
+      makeTx({
+        id: "tx-soft-deleted",
+        type: "EXPENSE",
+        amount_cents: 99999,
+        payment_method: "PIX_DEBIT",
+        status: "PAID",
+        bank_id: null,
+        deleted_at: BASE_TIME + 10,
+      }),
+    ];
+
+    const bankSnap = calculateBankReconciliationSnapshot(txs, banks);
+    const ledgerSnap = calculateLedgerSnapshot(txs, envelopes, thirdParties);
+
+    expect(bankSnap.isPerBankTrackingReady).toBe(false);
+    expect(bankSnap.unattributedTransactionIds).toEqual([
+      "tx-missing-bank",
+      "tx-deleted-bank",
+    ]);
+    expect(bankSnap.expectedByBank["bank-nubank"]).toBe(100000);
+    expect(bankSnap.unattributedCents).toBe(-20000);
+
+    const sumByBank = Object.values(bankSnap.expectedByBank).reduce(
+      (sum, val) => sum + val,
+      0
+    );
+    expect(sumByBank + bankSnap.unattributedCents).toBe(
+      ledgerSnap.expectedBankBalanceCents
+    );
+
+    const perBankSurplus = calculatePerBankReconciliations({
+      banks: [
+        { id: "bank-nubank", name: "Nubank", actualCents: 105000, yieldCents: 1000 },
+      ],
+      expectedByBank: bankSnap.expectedByBank,
+      envelopes,
+    });
+    expect(perBankSurplus[0].result.status).toBe("SURPLUS");
+    expect(perBankSurplus[0].result.discrepancyCents).toBe(4000);
   });
 });

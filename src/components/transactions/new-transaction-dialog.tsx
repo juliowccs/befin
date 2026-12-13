@@ -315,10 +315,7 @@ function NewTransactionForm({
             : normalizeEnvId(values.fromEnvelopeId),
           to_envelope_id: null,
           third_party_id: activeThirdParty ? activeThirdParty.id : null,
-          bank_id:
-            values.paymentMethod === "PIX_DEBIT" && values.bankId
-              ? values.bankId
-              : null,
+          bank_id: values.bankId || null,
           to_bank_id: null,
         };
       }
@@ -754,9 +751,13 @@ function NewTransactionForm({
             </div>
           )}
 
-          {paymentMethod === "PIX_DEBIT" && banks.length > 0 && (
+          {banks.length > 0 && (
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="tx-bank">Banco utilizado (opcional)</Label>
+              <Label htmlFor="tx-bank">
+                {paymentMethod === "CREDIT"
+                  ? "Banco / cartão (opcional)"
+                  : "Banco utilizado (opcional)"}
+              </Label>
               <Select
                 id="tx-bank"
                 value={bankId}
