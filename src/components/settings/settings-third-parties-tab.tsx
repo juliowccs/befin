@@ -1,10 +1,12 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import {
+  ArrowRight,
   Check,
   Copy,
   PencilSimple,
@@ -70,6 +72,19 @@ export function SettingsThirdPartiesTab() {
 
   return (
     <TabsContent value="third_parties" className="mt-2 flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-surface-lavender/40 px-3.5 py-2.5">
+        <p className="text-xs font-medium text-text-secondary">
+          Acompanhe extratos, filtros e quitação em lote por pessoa.
+        </p>
+        <Link
+          href="/terceiros"
+          className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-surface px-2.5 py-1.5 text-xs font-semibold text-primary shadow-xs transition-colors hover:bg-surface-lavender cursor-pointer"
+        >
+          Ver painel detalhado
+          <ArrowRight size={13} weight="bold" aria-hidden="true" />
+        </Link>
+      </div>
+
       <form
         onSubmit={addPersonForm.handleSubmit(handleAddPerson)}
         noValidate
@@ -163,12 +178,15 @@ export function SettingsThirdPartiesTab() {
                   </form>
                 ) : (
                   <>
-                    <div className="flex min-w-0 items-center gap-2.5">
+                    <Link
+                      href={`/terceiros/${person.id}`}
+                      className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent cursor-pointer group"
+                    >
                       <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-mauve-bg text-sm font-semibold text-mauve-text">
                         {person.name.slice(0, 1).toUpperCase()}
                       </span>
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-primary">
+                        <p className="truncate text-sm font-semibold text-primary group-hover:underline">
                           {person.name}
                         </p>
                         <div className="mt-0.5 flex items-center gap-1.5">
@@ -180,7 +198,7 @@ export function SettingsThirdPartiesTab() {
                           </Badge>
                         </div>
                       </div>
-                    </div>
+                    </Link>
                     <div className="flex items-center gap-1">
                       {confirmingDeletePersonId === person.id ? (
                         <>
