@@ -232,7 +232,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="flex-1 space-y-1 px-3 py-2"
           >
             {NAV_ITEMS.map((item, idx) => {
-              const isActive = pathname === item.href;
+              const isActive =
+                pathname === item.href ||
+                (item.href !== "/inicio" && pathname.startsWith(`${item.href}/`));
               const IconComp = item.icon;
               return (
                 <Link

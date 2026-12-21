@@ -249,18 +249,20 @@ export default function InicioPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap gap-1.5">
                   {thirdPartyEntries.map(({ person, amountCents }) => (
-                    <Badge
+                    <Link
                       key={person.id}
-                      variant="mauve"
-                      className="tabular-nums"
+                      href={`/terceiros/${person.id}`}
+                      className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-full"
                     >
-                      {person.name}: {formatPrivateCents(amountCents)}
-                    </Badge>
+                      <Badge variant="mauve" className="tabular-nums hover:opacity-85 transition-opacity">
+                        {person.name}: {formatPrivateCents(amountCents)}
+                      </Badge>
+                    </Link>
                   ))}
                 </div>
                 <Link
-                  href="/extrato?status=PENDING"
-                  className="inline-flex items-center gap-1 text-xs font-bold text-mauve-text hover:underline"
+                  href="/terceiros"
+                  className="inline-flex items-center gap-1 text-xs font-bold text-mauve-text hover:underline cursor-pointer"
                 >
                   Cobrar / Quitar
                   <ArrowRight size={13} weight="bold" />

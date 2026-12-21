@@ -1,12 +1,14 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Suspense } from "react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  ArrowRight,
   Bank,
   CheckCircle,
   Copy,
@@ -598,9 +600,18 @@ function ExtratoContent() {
                   {formatPrivateCents(snapshot.thirdPartyReceivableCents)}
                 </CardTitle>
               </div>
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-mauve-bg text-mauve-text">
-                <Users size={20} weight="duotone" />
-              </span>
+              <div className="flex flex-col items-end gap-2">
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-mauve-bg text-mauve-text">
+                  <Users size={20} weight="duotone" />
+                </span>
+                <Link
+                  href="/terceiros"
+                  className="inline-flex items-center gap-1 text-xs font-bold text-mauve-text hover:underline cursor-pointer"
+                >
+                  Ver detalhes
+                  <ArrowRight size={13} weight="bold" />
+                </Link>
+              </div>
             </div>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
@@ -637,9 +648,12 @@ function ExtratoContent() {
                     className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface/80 px-3 py-2"
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="truncate text-xs font-semibold text-primary">
+                      <Link
+                        href={`/terceiros/${group.id}`}
+                        className="truncate text-xs font-semibold text-primary hover:underline cursor-pointer"
+                      >
                         {group.name}
-                      </span>
+                      </Link>
                       <Badge variant="mauve" className="tabular-nums">
                         {formatPrivateCents(group.totalCents)}
                       </Badge>
